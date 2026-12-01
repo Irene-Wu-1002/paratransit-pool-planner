@@ -1,0 +1,15 @@
+{
+  "description": "Plan paratransit trips with real address search, drive estimates and saved trip plans.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  },
+  "title": "Paratransit Pool",
+  "icons": {
+    "icon": "/favicon.svg"
+  },
+  "language": "en"
+}

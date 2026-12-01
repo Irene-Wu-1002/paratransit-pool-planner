@@ -1,0 +1,39 @@
+{
+  "name": "figma-make-app",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "format": "oxfmt",
+    "deploy:firebase": "vite build && npx -y firebase-tools@latest deploy --only hosting"
+  },
+  "dependencies": {
+    "lucide-react": "^1.52.0",
+    "maplibre-gl": "^6.18.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "oxfmt": "^0.2.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^8.0.5"
+  },
+  "description": "",
+  "main": "index.js",
+  "repository": {
+    "type": "git",
+    "url": "https://api.figma.com/git/make/file/2407519788660749843/public/code/60205f89-9024-4d65-a72b-e247661e66d1.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

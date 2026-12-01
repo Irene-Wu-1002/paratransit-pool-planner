@@ -1,0 +1,173 @@
+import { useEffect, useId, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { ChevronDown, Loader2, X, Users } from 'lucide-react'
+
+export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
+
+type Kind = 'primary' | 'secondary' | 'ghost' | 'danger'
+export function Button({ kind = 'primary', busy, icon, className, children, block, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind; busy?: boolean; icon?: ReactNode; block?: boolean }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      aria-busy={busy || undefined}
+      className={cx(
+        'inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl px-5 py-3 text-center text-[1.0625rem] leading-tight font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+        kind === 'primary' && 'bg-teal text-white shadow-[0_1px_0_rgb(0_0_0/0.08)] hover:bg-teal-dark [&_svg]:text-white',
+        kind === 'secondary' && 'border border-line-strong bg-white text-ink hover:bg-mint [&_svg]:text-teal',
+        kind === 'ghost' && 'text-teal-dark hover:bg-mint',
+        kind === 'danger' && 'border border-[#E6B4AE] bg-white text-red-ink hover:bg-red-soft',
+        block && 'w-full',
+        className,
+      )}
+    >
+      {busy ? <Loader2 aria-hidden className="spin size-5" /> : icon}
+      {children}
+    </button>
+  )
+}
+
+export function Card({ children, className, as: As = 'section', ...rest }: { children: ReactNode; className?: string; as?: any; [k: string]: any }) {
+  return (
+    <As {...rest} className={cx('rounded-3xl border border-line bg-white p-5 shadow-card sm:p-6', className)}>
+      {children}
+    </As>
+  )
+}
+
+export function Brand({ size = 40, withName = true }: { size?: number; withName?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-3">
+      <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden className="shrink-0">
+        <rect width="40" height="40" rx="12" fill="#087E79" />
+        <path d="M11 29c0-6 4-8 9-8s9-3 9-9" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="11" cy="29" r="3.6" fill="#142C43" stroke="#fff" strokeWidth="2" />
+        <circle cx="29" cy="11" r="4.2" fill="#BFE6DC" stroke="#fff" strokeWidth="2" />
+      </svg>
+      {withName && <span className="text-[1.1875rem] leading-none font-extrabold tracking-[-0.01em] text-ink">Paratransit Pool</span>}
+    </span>
+  )
+}
+
+export function StatusPill({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EBCB8B] bg-amber-soft px-3 py-1 text-[0.9375rem] leading-tight font-bold text-amber-ink">
+      <span aria-hidden className="size-2 rounded-full bg-[#C98A12]" />
+      {children}
+    </span>
+  )
+}
+
+export function Field({ id, label, hint, error, optional, children }: { id: string; label: ReactNode; hint?: ReactNode; error?: string; optional?: boolean; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <label htmlFor={id} className="block text-[1.0625rem] font-bold text-ink">
+        {label} {optional && <span className="font-normal text-ink-2">(optional)</span>}
+      </label>
+      {hint && <p id={`${id}-hint`} className="mt-0.5 text-[0.9375rem] leading-snug text-ink-2">{hint}</p>}
+      <div className="mt-2">{children}</div>
+      {error && <p id={`${id}-err`} className="mt-2 text-[0.9375rem] leading-snug font-bold text-red-ink">{error}</p>}
+    </div>
+  )
+}
+
+export const inputCls = (err?: string) =>
+  cx(
+    'block min-h-14 w-full min-w-0 rounded-2xl border bg-white px-4 py-3 text-[1.125rem] text-ink placeholder:text-[#7A8996] outline-none transition-shadow focus:border-teal focus:ring-4 focus:ring-teal/15',
+    err ? 'border-red-ink' : 'border-line-strong',
+  )
+
+export const describedBy = (id: string, hint?: unknown, err?: unknown) => [hint && `${id}-hint`, err && `${id}-err`].filter(Boolean).join(' ') || undefined
+
+export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-[1.375rem] leading-tight font-bold tracking-[-0.01em] text-ink">{children}</h2>
+      {action}
+    </div>
+  )
+}
+
+/** Explains shared rides without promising stop order, rider counts or exact extra time. */
+export function SharingInfo({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen)
+  const id = useId()
+  return (
+    <div className="rounded-3xl border border-mint-2 bg-mint">
+      <h3 className="m-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-h-16 w-full items-center gap-3 rounded-3xl px-5 py-3 text-left text-[1.125rem] font-bold text-ink"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-teal"><Users aria-hidden className="size-5" /></span>
+          <span className="min-w-0 flex-1">How shared rides work</span>
+          <ChevronDown aria-hidden className={cx('size-6 shrink-0 text-teal transition-transform', open && 'rotate-180')} />
+        </button>
+      </h3>
+      <div id={id} hidden={!open} className="px-5 pb-5 text-[1.0625rem] leading-relaxed text-ink">
+        <ul className="m-0 list-disc space-y-2 pl-5 marker:text-teal">
+          <li>Paratransit rides may be shared with other riders going in a similar direction.</li>
+          <li>Your pickup window appears in Ride status as soon as your booking is confirmed. Shared stops on the map are estimates; your transport provider sets the actual stops and their order.</li>
+          <li>Shared rides may add about 20 minutes to your trip, including detours, pickups and drop-offs. Allow extra time before appointments; actual travel time may vary.</li>
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = 'Cancel', onConfirm, onCancel }: { open: boolean; title: string; body: ReactNode; confirmLabel: string; cancelLabel?: string; onConfirm: () => void; onCancel: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) d.showModal()
+    if (!open && d.open) d.close()
+  }, [open])
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => { e.preventDefault(); onCancel() }}
+      aria-labelledby="confirm-title"
+      className="m-auto w-[min(92vw,28rem)] rounded-3xl border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-[#142C43]/45"
+    >
+      <div className="p-6">
+        <h2 id="confirm-title" className="text-[1.375rem] leading-tight font-bold">{title}</h2>
+        <div className="mt-2 text-[1.0625rem] leading-relaxed text-ink-2">{body}</div>
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row-reverse">
+          <Button kind="danger" onClick={onConfirm} className="sm:flex-1">{confirmLabel}</Button>
+          <Button kind="secondary" onClick={onCancel} className="sm:flex-1" autoFocus>{cancelLabel}</Button>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+export function ToastView({ text, action, onClose }: { text: string; action?: { label: string; run: () => void }; onClose: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(onClose, action ? 10000 : 5000)
+    return () => clearTimeout(t)
+  }, [text, action, onClose])
+  return (
+    <div className="fade-up pointer-events-auto mx-auto flex w-full max-w-md items-center gap-2 rounded-2xl bg-ink py-2 pr-2 pl-5 text-white shadow-xl">
+      <p className="min-w-0 flex-1 py-2 text-[1.0625rem] font-bold">{text}</p>
+      {action && (
+        <button type="button" onClick={action.run} className="min-h-12 rounded-xl px-4 text-[1.0625rem] font-bold text-[#9FE3D5] underline underline-offset-4 hover:bg-white/10">
+          {action.label}
+        </button>
+      )}
+      <button type="button" onClick={onClose} aria-label="Dismiss message" className="grid size-12 shrink-0 place-items-center rounded-xl hover:bg-white/10">
+        <X aria-hidden className="size-5" />
+      </button>
+    </div>
+  )
+}
+
+export function OsmCredit({ text = 'Address data © OpenStreetMap contributors' }: { text?: string }) {
+  return (
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="text-[0.875rem] text-ink-2 underline underline-offset-2 hover:text-ink">
+      {text}
+    </a>
+  )
+}
