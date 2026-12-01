@@ -28,22 +28,23 @@ export function Button({ kind = 'primary', busy, icon, className, children, bloc
 
 export function Card({ children, className, as: As = 'section', ...rest }: { children: ReactNode; className?: string; as?: any; [k: string]: any }) {
   return (
-    <As {...rest} className={cx('rounded-3xl border border-line bg-white p-5 shadow-card sm:p-6', className)}>
+    <As {...rest} className={cx('rounded-2xl border border-line bg-white p-5 sm:p-6', className)}>
       {children}
     </As>
   )
 }
 
-export function Brand({ size = 40, withName = true }: { size?: number; withName?: boolean }) {
+export function Brand({ size = 40, withName = true, compact = false }: { size?: number; withName?: boolean; compact?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-3">
+    <span className={cx('inline-flex max-w-full min-w-0 items-center', compact ? 'gap-2' : 'gap-3')}>
       <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden className="shrink-0">
         <rect width="40" height="40" rx="12" fill="#087E79" />
         <path d="M11 29c0-6 4-8 9-8s9-3 9-9" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
         <circle cx="11" cy="29" r="3.6" fill="#142C43" stroke="#fff" strokeWidth="2" />
         <circle cx="29" cy="11" r="4.2" fill="#BFE6DC" stroke="#fff" strokeWidth="2" />
       </svg>
-      {withName && <span className="text-[1.1875rem] leading-none font-extrabold tracking-[-0.01em] text-ink">Paratransit Pool</span>}
+      {/* Compact (phone bar) truncates rather than wrapping when the largest text size meets a narrow screen. */}
+      {withName && <span className={cx('min-w-0 font-extrabold tracking-[-0.01em] text-ink', compact ? 'truncate text-[1.0625rem] leading-tight' : 'text-[1.1875rem] leading-none')}>Paratransit Pool</span>}
     </span>
   )
 }
@@ -87,33 +88,62 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
   )
 }
 
-/** Explains shared rides without promising stop order, rider counts or exact extra time. */
-export function SharingInfo({ defaultOpen = false }: { defaultOpen?: boolean }) {
+/** The three things every rider should know about shared rides; one copy so Help, booking and ride pages never disagree. */
+export function SharingPoints() {
+  return (
+    <ul className="m-0 list-disc space-y-2 pl-5 marker:text-teal">
+      <li>Paratransit rides may be shared with other riders going in a similar direction. Their personal details are kept private.</li>
+      <li>Your pickup window appears in Ride status as soon as your booking is confirmed. Shared stops on the map are estimates; your transport provider sets the actual stops and their order.</li>
+      <li>Shared rides may add about 20 minutes to your trip, including detours, pickups and drop-offs. Allow extra time before appointments; actual travel time may vary.</li>
+    </ul>
+  )
+}
+
+/** A labeled show/hide section, so optional details stay out of the way until a rider asks for them. */
+export function Disclosure({ title, summary, icon, level = 2, defaultOpen = false, tone = 'plain', children }: {
+  title: ReactNode
+  /** Short text shown under the title while closed or open, e.g. a journey time. */
+  summary?: ReactNode
+  icon?: ReactNode
+  level?: 2 | 3
+  defaultOpen?: boolean
+  tone?: 'plain' | 'mint'
+  children: ReactNode
+}) {
   const [open, setOpen] = useState(defaultOpen)
   const id = useId()
+  const H = level === 2 ? 'h2' : 'h3'
   return (
-    <div className="rounded-3xl border border-mint-2 bg-mint">
-      <h3 className="m-0">
+    <div className={cx('rounded-2xl border', tone === 'mint' ? 'border-mint-2 bg-mint' : 'border-line bg-white')}>
+      <H className="m-0">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen((o) => !o)}
-          className="flex min-h-16 w-full items-center gap-3 rounded-3xl px-5 py-3 text-left text-[1.125rem] font-bold text-ink"
+          className="flex min-h-16 w-full items-center gap-3 rounded-2xl px-5 py-3 text-left text-[1.125rem] font-bold text-ink"
         >
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-teal"><Users aria-hidden className="size-5" /></span>
-          <span className="min-w-0 flex-1">How shared rides work</span>
+          {icon && <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-teal">{icon}</span>}
+          <span className="min-w-0 flex-1">
+            <span className="block">{title}</span>
+            {summary && <span className="block text-[1rem] font-semibold text-ink-2">{summary}</span>}
+          </span>
+          <span className="shrink-0 text-[0.9375rem] font-bold text-teal-dark">{open ? 'Hide' : 'Show'}</span>
           <ChevronDown aria-hidden className={cx('size-6 shrink-0 text-teal transition-transform', open && 'rotate-180')} />
         </button>
-      </h3>
-      <div id={id} hidden={!open} className="px-5 pb-5 text-[1.0625rem] leading-relaxed text-ink">
-        <ul className="m-0 list-disc space-y-2 pl-5 marker:text-teal">
-          <li>Paratransit rides may be shared with other riders going in a similar direction.</li>
-          <li>Your pickup window appears in Ride status as soon as your booking is confirmed. Shared stops on the map are estimates; your transport provider sets the actual stops and their order.</li>
-          <li>Shared rides may add about 20 minutes to your trip, including detours, pickups and drop-offs. Allow extra time before appointments; actual travel time may vary.</li>
-        </ul>
-      </div>
+      </H>
+      {/* Mounted only while open, so maps inside measure their real size. */}
+      {open && <div id={id} className="px-5 pb-5 text-[1.0625rem] leading-relaxed text-ink">{children}</div>}
     </div>
+  )
+}
+
+/** Explains shared rides without promising stop order, rider counts or exact extra time. */
+export function SharingInfo({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  return (
+    <Disclosure tone="mint" level={3} defaultOpen={defaultOpen} title="How shared rides work" icon={<Users className="size-5" />}>
+      <SharingPoints />
+    </Disclosure>
   )
 }
 

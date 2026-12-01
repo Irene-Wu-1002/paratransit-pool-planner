@@ -4,7 +4,7 @@ import type { Place, RouteEstimate } from '../lib/types'
 import { enrichRoute, miles, pairKey } from '../lib/routing'
 import { journeyBreakdown, pickSharedStops, type SharedStop } from '../lib/sharedStops'
 import { lazy, Suspense } from 'react'
-import { Button, cx } from './ui'
+import { Button, Disclosure, cx } from './ui'
 
 const RouteMap = lazy(() => import('./RouteMap'))
 
@@ -95,6 +95,28 @@ export default function RoutePreview({ origin, dest, route, status, onCalculate,
       <p className="m-0 mb-3 text-[1rem] leading-snug text-ink-2">See the route on a map with an estimated journey time.</p>
       <Button kind="secondary" onClick={onCalculate} icon={<RouteIcon aria-hidden className="size-5" />}>Show journey estimate</Button>
     </div>
+  )
+}
+
+type PreviewProps = Parameters<typeof RoutePreview>[0]
+
+/** The map, stops and credits behind one Show control; the journey time stays visible in its title so nothing essential is hidden. */
+export function RouteDisclosure(props: PreviewProps) {
+  const key = pairKey(props.origin, props.dest)
+  const valid = props.route && key && props.route.key === key ? props.route : null
+  const summary = !key
+    ? 'Not available for these addresses'
+    : valid
+      ? `About ${journeyBreakdown(valid.durationS).totalMin} min, including shared stops`
+      : props.status === 'loading'
+        ? 'Calculating…'
+        : props.status === 'error'
+          ? "Couldn't load. Open to try again."
+          : undefined
+  return (
+    <Disclosure title="Route map and journey time" summary={summary}>
+      <RoutePreview {...props} />
+    </Disclosure>
   )
 }
 

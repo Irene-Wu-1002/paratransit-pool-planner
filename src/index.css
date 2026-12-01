@@ -33,19 +33,25 @@
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
   }
-  /* Scrolling stays fully functional; scrollbars are visually hidden. */
-  html, body, * { scrollbar-width: none; }
-  ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  /* Native scrollbars stay visible so riders can see how long a page is and where they are.
+     A stable gutter stops content shifting sideways between short and long pages. */
+  html { scrollbar-gutter: stable; }
   :focus-visible { outline: 3px solid #1F5FBF; outline-offset: 2px; }
   /* Form controls inherit font and color from Tailwind preflight; utilities like text-white win. */
 
-  /* Top safe area for phones: the hardware Dynamic Island/notch, with a minimum for embedded previews where the inset reads 0. */
+  /* Top safe area for phones: only the device's real Dynamic Island/notch inset (viewport-fit=cover reports it whenever
+     the page draws under the status bar), so previews and browsers whose page starts below the status bar get no gap. */
   :root { --safe-top: 0px; }
   @media (max-width: 767px) {
-    :root { --safe-top: max(env(safe-area-inset-top, 0px), 56px); }
-    html { scroll-padding-top: calc(var(--safe-top) + 8px); }
+    :root { --safe-top: env(safe-area-inset-top, 0px); }
+    /* Keeps focused fields and deep-linked sections clear of the sticky top bar (4rem tall). */
+    html { scroll-padding-top: calc(var(--safe-top) + 4rem + 8px); }
   }
 }
+
+/* Time picker wheels: the highlighted center row already shows position, so their own scrollbars stay hidden. */
+.wheel { scrollbar-width: none; }
+.wheel::-webkit-scrollbar { display: none; }
 
 @keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .fade-up { animation: fade-up .22s ease-out both; }
