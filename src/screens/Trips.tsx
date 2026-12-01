@@ -10,9 +10,8 @@ export default function Trips() {
   const past = s.trips.filter((t) => isPastTrip(t.date, t.time)).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
   const plan = () => { if (!s.draft) startDraft(); navigate('plan/1') }
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 pt-2 pb-10 md:pt-6 sm:px-6">
-      <h1 tabIndex={-1} className="mt-0 mb-2 outline-none text-[2rem] leading-tight font-extrabold tracking-[-0.02em]">My trips</h1>
-      <p className="mt-0 mb-6 text-ink-2">View your upcoming rides, check their status, or make changes.</p>
+    <div className="mx-auto w-full max-w-2xl px-4 pt-6 pb-10 sm:px-6">
+      <h1 tabIndex={-1} className="mt-0 mb-6 outline-none text-[2rem] leading-tight font-extrabold tracking-[-0.02em]">My trips</h1>
       {s.trips.length === 0 ? (
         <Card className="text-center">
           <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-2xl bg-mint text-teal"><CalendarPlus className="size-7" /></span>

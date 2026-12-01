@@ -3,10 +3,14 @@ import type { Draft, Prefs, SavedPlace, Store, Trip, TripFields, TravelNeeds } f
 
 import { nyNow } from './time'
 export const STORE_KEY = 'paratransit-pool:planner:v1'
+/** Study sessions open with ?study=<id> in the hash URL (e.g. #/?study=P01); navigate() keeps it on every route. */
+export const studyIdOf = (params: URLSearchParams) => (params.get('study') ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
 export function storeKeyFor(params: URLSearchParams) {
-  const id = (params.get('study') ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0,40)
+  const id = studyIdOf(params)
   return id ? 'paratransit-pool:e2:' + (params.get('nav') === 'original' ? 'original' : 'improved') + ':' + id : STORE_KEY
 }
+/** True only in a study session, so research tools stay out of riders' everyday screens. */
+export function useStudyMode() { return !!studyIdOf(useLocation().query) }
 export function useNavigationVariant() { return useLocation().query.get('nav') === 'original' ? 'original' : 'improved' }
 
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4)

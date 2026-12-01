@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Home as HomeIcon, CalendarDays, CircleHelp, UserRound } from 'lucide-react'
-import { StoreProvider, useStore, useLocation, navigate, storeKeyFor } from './lib/store'
+import type { ReactNode } from 'react'
+import { Home as HomeIcon, CalendarDays, CircleHelp, Settings, ArrowLeft, X } from 'lucide-react'
+import { StoreProvider, useStore, useLocation, navigate, goBack, storeKeyFor, useNavigationVariant } from './lib/store'
 import { Brand, ToastView, cx } from './components/ui'
+import { TextSizeButton } from './components/TextSize'
 import Home from './screens/Home'
 import Trips from './screens/Trips'
 import TripDetail, { SharedRideInfo } from './screens/TripDetail'
@@ -26,7 +28,8 @@ const TABS: [Tab, string, string, typeof HomeIcon][] = [
   ['home', 'Home', '', HomeIcon],
   ['trips', 'My trips', 'trips', CalendarDays],
   ['help', 'Help', 'help', CircleHelp],
-  ['account', 'Account', 'account', UserRound],
+  // Route stays "account" so existing links keep working; riders look for text size under Settings.
+  ['account', 'Settings', 'account', Settings],
 ]
 
 function Shell() {
@@ -34,6 +37,7 @@ function Shell() {
   const loc = useLocation()
   const [typing, setTyping] = useState(false)
   const [head, a1, ] = loc.path
+  const improved = useNavigationVariant() === 'improved'
 
   useEffect(() => { document.title = 'Paratransit Pool'; document.documentElement.lang = 'en' }, [])
 
@@ -71,20 +75,30 @@ function Shell() {
 
   let screen: React.ReactNode
   let tab: Tab | null = 'home'
+  // Phone top bar actions: Back on sub-pages, Close while booking. Desktop pages keep their own labeled buttons.
+  let back: (() => void) | undefined
+  let close: (() => void) | undefined
   const flow = head === 'plan' || head === 'saved' || head === 'e3'
   switch (head) {
     case 'e3': screen = <E3Study />; tab = null; break
     case 'plan': {
       const step = Number(a1) === 2 ? 2 : Number(a1) === 3 ? 3 : 1
+      const d = s.draft
       screen = <Planner step={step} />
       tab = null
+      back = () => navigate(step > 1 ? `plan/${step - 1}` : d?.editing ? `trip/${d.id}` : '')
+      close = () => navigate('')
       break
     }
-    case 'saved': screen = <Saved id={a1 ?? ''} />; tab = 'trips'; break
-    case 'shared': screen = <SharedRideInfo id={a1} />; tab = 'trips'; break
+    case 'saved': screen = <Saved id={a1 ?? ''} />; tab = 'trips'; close = () => navigate('', { replace: true }); break
+    case 'shared': screen = <SharedRideInfo id={a1} />; tab = 'trips'; back = () => navigate(a1 ? 'trip/' + a1 : ''); break
     case 'trips': screen = <Trips />; tab = 'trips'; break
-    case 'trip': screen = <TripDetail id={a1 ?? ''} />; tab = 'trips'; break
-    case 'help': screen = <Help key={loc.query.get('from') ?? ''} from={loc.query.get('from')} />; tab = 'help'; break
+    case 'trip': screen = <TripDetail id={a1 ?? ''} />; tab = 'trips'; back = () => goBack('trips'); break
+    case 'help':
+      screen = <Help key={loc.query.get('from') ?? ''} from={loc.query.get('from')} />
+      tab = 'help'
+      if (loc.query.get('from') === 'plan') back = () => goBack('plan/1')
+      break
     case 'account': screen = <Account section={loc.query.get('section')} />; tab = 'account'; break
     default: screen = <Home />
   }
@@ -92,12 +106,21 @@ function Shell() {
   return (
     <div className="flex min-h-[100dvh] flex-col">
       <div role="status" aria-live="polite" className="sr-only">{liveMsg}</div>
-      {/* Mobile top safe area: spacer in flow plus a canvas-colored strip so scrolled content never sits under the Dynamic Island. */}
-      <div aria-hidden className="h-[var(--safe-top)] shrink-0 md:hidden" />
-      <div aria-hidden className="fixed inset-x-0 top-0 z-40 h-[var(--safe-top)] bg-canvas/95 backdrop-blur md:hidden" />
+      {/* Phone top bar: stays put while scrolling and pads itself below the Dynamic Island, so the app name and the
+          way back or out are always visible and content never slides half-hidden under the status bar. */}
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas pt-[var(--safe-top)] md:hidden">
+        <div className="mx-auto flex min-h-16 max-w-2xl items-center gap-1 px-2 sm:px-4">
+          {back && <BarButton label="Back" onClick={back}><ArrowLeft aria-hidden className="size-6" /></BarButton>}
+          <div className={cx('flex min-w-0 flex-1', !back && 'pl-2')}><Brand size={32} compact /></div>
+          {close
+            ? <BarButton label="Close" onClick={close}><X aria-hidden className="size-6" /></BarButton>
+            : improved && head !== 'e3' && <TextSizeButton />}
+        </div>
+      </header>
       <header className={cx('sticky top-0 z-20 hidden border-b border-line bg-canvas/90 backdrop-blur md:block', flow && 'md:hidden')}>
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-3">
           <button type="button" onClick={() => navigate('')} className="rounded-xl" aria-label="Paratransit Pool, Home"><Brand /></button>
+          <div className="flex items-center gap-3">
           <nav aria-label="Main">
             <ul className="m-0 flex list-none gap-1 p-0">
               {TABS.map(([k, l, path, I]) => (
@@ -109,6 +132,8 @@ function Shell() {
               ))}
             </ul>
           </nav>
+          {improved && <TextSizeButton />}
+          </div>
         </div>
       </header>
 
@@ -137,5 +162,13 @@ function Shell() {
         </nav>
       )}
     </div>
+  )
+}
+
+function BarButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick} className="grid size-12 shrink-0 place-items-center rounded-xl text-teal-dark hover:bg-mint">
+      {children}
+    </button>
   )
 }

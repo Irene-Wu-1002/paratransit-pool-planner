@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpDown, X, CircleHelp, Star, Check, Minus, Plus, Pencil, ArrowLeft, ArrowRight, Accessibility, Footprints, PersonStanding } from 'lucide-react'
+import { ArrowUpDown, X, Star, Check, Minus, Plus, Pencil, ArrowLeft, ArrowRight, Accessibility, Footprints, PersonStanding } from 'lucide-react'
 import { useStore, navigate, sameTravelNeeds } from '../lib/store'
 import type { Draft, Mobility, Place } from '../lib/types'
 import { nyNow, validDate, validTime, formatDate, formatTime, isFutureTripTime } from '../lib/time'
@@ -7,8 +7,8 @@ import { DateField, TimeField } from '../components/DateTimeFields'
 import { metersBetween } from '../lib/geocode'
 import { fetchRoute, pairKey } from '../lib/routing'
 import AddressCombobox from '../components/AddressCombobox'
-import RoutePreview, { type RouteStatus } from '../components/RoutePreview'
-import { Button, Card, Field, SharingInfo, cx, inputCls, describedBy, OsmCredit } from '../components/ui'
+import { RouteDisclosure, type RouteStatus } from '../components/RoutePreview'
+import { Button, Card, Disclosure, Field, SharingInfo, cx, inputCls, describedBy, OsmCredit } from '../components/ui'
 
 type Errors = Partial<Record<'origin' | 'dest' | 'date' | 'time' | 'appointment' | 'companions', string>>
 const ORDER1 = ['origin', 'dest', 'date', 'time', 'appointment'] as const
@@ -110,10 +110,11 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
 
   const titles = ['Trip details', 'Travel needs', 'Review']
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 pb-16 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 pb-3 md:pt-3">
-        <button type="button" aria-label="Back" onClick={() => navigate(step > 1 ? `plan/${step - 1}` : d.editing ? `trip/${d.id}` : '')} className="-ml-2 inline-flex size-12 shrink-0 items-center justify-center rounded-2xl text-teal-dark transition-colors hover:bg-mint focus-visible:outline-3 focus-visible:outline-[#1F5FBF]"><ArrowLeft aria-hidden className="size-6 shrink-0" /></button>
-        <Button kind="ghost" className="-mr-2 px-2" onClick={() => navigate('help?from=plan')} icon={<CircleHelp aria-hidden className="size-6" />}>Help</Button>
+    <div className="mx-auto w-full max-w-2xl px-4 pt-6 pb-16 sm:px-6 md:pt-0">
+      {/* Desktop: labeled Back and Close at the top (phones get them in the top bar), so the only large button below each step is the next one. */}
+      <div className="hidden items-center justify-between gap-2 pb-3 md:flex md:pt-3">
+        <Button kind="ghost" className="-ml-3 px-3" onClick={() => navigate(step > 1 ? `plan/${step - 1}` : d.editing ? `trip/${d.id}` : '')} icon={<ArrowLeft aria-hidden className="size-6" />}>Back</Button>
+        <Button kind="ghost" className="-mr-3 px-3" onClick={() => navigate('')} icon={<X aria-hidden className="size-6" />}>Close</Button>
       </div>
       <p className="m-0 text-[1rem] font-bold text-teal-dark">{d.editing ? 'Modify booking' : 'Book a ride'} · Step {step} of 3</p>
       <h1 ref={heading} tabIndex={-1} className="mt-1 mb-3 text-[2rem] leading-tight font-extrabold tracking-[-0.02em] outline-none">{step === 1 ? (d.editing ? 'Modify booking' : 'Book a ride') : titles[step - 1]}</h1>
@@ -205,33 +206,18 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                   />
                 </Field>
               </div>
-              <p className="m-0 text-[0.9375rem] text-ink-2">Times are New York time. Tap a time to choose the hour, minute and AM or PM.</p>
+              <p className="m-0 text-[0.9375rem] text-ink-2">Times are New York time.</p>
             </div>
           </Card>
-          <div className="flex flex-col gap-3"><Button type="submit" block icon={<ArrowRight aria-hidden className="size-5" />} className="flex-row-reverse">Continue to travel needs</Button><Button type="button" kind="secondary" block onClick={() => navigate('')} icon={<X aria-hidden className="size-5" />}>Close</Button></div>
+          <Button type="submit" block icon={<ArrowRight aria-hidden className="size-5" />} className="flex-row-reverse">Continue to travel needs</Button>
         </form>
       )}
 
       {step === 2 && (
         <form noValidate onSubmit={(e) => { e.preventDefault(); next2() }} className="fade-up space-y-5">
           {!d.editing && s.prefs.usualNeeds && sameTravelNeeds(d, s.prefs.usualNeeds) && (
-            <p className="m-0 rounded-2xl bg-mint p-4 text-[1rem] text-teal-dark">Your usual travel needs are filled in. Check pickup instructions for this ride.</p>
+            <p className="m-0 rounded-2xl bg-mint p-4 text-[1rem] text-teal-dark">Your usual travel needs are filled in. Check them for this ride.</p>
           )}
-          <Card>
-            <h2 className="mt-0 mb-4 text-[1.25rem] font-bold">Pickup details</h2>
-            <div className="space-y-5">
-              <Field id="entrance" label="Entrance or meeting point" optional hint="For example: main lobby on Main Street">
-                <input id="entrance" type="text" maxLength={120} value={d.entrance} aria-describedby="entrance-hint" onChange={(e) => set({ entrance: e.target.value })} className={inputCls()} />
-              </Field>
-              <Field id="unit" label="Apartment, suite or unit" optional>
-                <input id="unit" type="text" maxLength={40} autoComplete="address-line2" value={d.unit} onChange={(e) => set({ unit: e.target.value })} className={inputCls()} />
-              </Field>
-              <Field id="instructions" label="Instructions for the driver" optional hint="Ramps, steps, gate codes or where to wait">
-                <textarea id="instructions" rows={3} maxLength={300} value={d.instructions} aria-describedby="instructions-hint" onChange={(e) => set({ instructions: e.target.value })} className={cx(inputCls(), 'resize-y')} />
-              </Field>
-            </div>
-          </Card>
-
           <Card>
             <fieldset className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-3 p-0 text-[1.25rem] font-bold">Mobility support</legend>
@@ -280,55 +266,65 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
             </div>
           </Card>
 
-          <Card>
-            <Field id="notes" label="Notes for your transport provider" optional hint="Anything else that helps your ride go smoothly">
-              <textarea id="notes" rows={3} maxLength={500} value={d.notes} aria-describedby="notes-hint" onChange={(e) => set({ notes: e.target.value })} className={cx(inputCls(), 'resize-y')} />
-            </Field>
-          </Card>
+          {/* Optional text fields stay closed unless this ride (or the rider's usual needs) already has some. */}
+          <Disclosure
+            title="Pickup instructions and notes"
+            summary="Optional: entrance, unit, gate codes, where to wait"
+            defaultOpen={!!(d.entrance || d.unit || d.instructions || d.notes)}
+          >
+            <div className="space-y-5">
+              <Field id="entrance" label="Entrance or meeting point" optional hint="For example: main lobby on Main Street">
+                <input id="entrance" type="text" maxLength={120} value={d.entrance} aria-describedby="entrance-hint" onChange={(e) => set({ entrance: e.target.value })} className={inputCls()} />
+              </Field>
+              <Field id="unit" label="Apartment, suite or unit" optional>
+                <input id="unit" type="text" maxLength={40} autoComplete="address-line2" value={d.unit} onChange={(e) => set({ unit: e.target.value })} className={inputCls()} />
+              </Field>
+              <Field id="instructions" label="Instructions for the driver" optional hint="Ramps, steps, gate codes or where to wait">
+                <textarea id="instructions" rows={3} maxLength={300} value={d.instructions} aria-describedby="instructions-hint" onChange={(e) => set({ instructions: e.target.value })} className={cx(inputCls(), 'resize-y')} />
+              </Field>
+              <Field id="notes" label="Notes for your transport provider" optional hint="Anything else that helps your ride go smoothly">
+                <textarea id="notes" rows={3} maxLength={500} value={d.notes} aria-describedby="notes-hint" onChange={(e) => set({ notes: e.target.value })} className={cx(inputCls(), 'resize-y')} />
+              </Field>
+            </div>
+          </Disclosure>
 
           <UsualNeedsCard d={d} />
 
-          <div className="flex flex-col gap-3"><Button type="submit" block icon={<ArrowRight aria-hidden className="size-5" />} className="flex-row-reverse">Continue to review</Button><Button type="button" kind="secondary" block onClick={() => navigate('')} icon={<X aria-hidden className="size-5" />}>Close</Button></div>
+          <Button type="submit" block icon={<ArrowRight aria-hidden className="size-5" />} className="flex-row-reverse">Continue to review</Button>
         </form>
       )}
 
       {step === 3 && (
         <div className="fade-up space-y-5">
           <Card>
-            <ReviewHead title="Route" onEdit={() => navigate('plan/1')} />
+            <ReviewHead title="Where" editLabel="Edit addresses" onEdit={() => navigate('plan/1')} />
             <Stops d={d} />
-            <div className="mt-4">
-              <RoutePreview
-                origin={d.origin} dest={d.dest} route={d.route} status={routeStatus} onCalculate={calcRoute}
-                onRouteUpdate={(r) => update((x) => (x.draft && x.draft.route?.key === r.key && pairKey(x.draft.origin, x.draft.dest) === r.key ? { ...x, draft: { ...x.draft, route: r } } : x))}
-              />
-            </div>
-          </Card>
-          <Card>
-            <ReviewHead title="When" onEdit={() => navigate('plan/1')} />
+            <ReviewHead title="When" editLabel="Edit date and time" onEdit={() => navigate('plan/1')} divider />
             <dl className="m-0 grid gap-3">
               <Row k="Date" v={formatDate(d.date)} />
               <Row k={d.timeMode === 'arrive' ? 'Arrive by' : 'Pick up at'} v={formatTime(d.time)} />
               {d.appointment && <Row k="Appointment" v={formatTime(d.appointment)} />}
             </dl>
-          </Card>
-          <Card>
-            <ReviewHead title="Travel needs" onEdit={() => navigate('plan/2')} />
+            <ReviewHead title="Travel needs" editLabel="Edit travel needs" onEdit={() => navigate('plan/2')} divider />
             <NeedsList d={d} />
           </Card>
+          <RouteDisclosure
+            origin={d.origin} dest={d.dest} route={d.route} status={routeStatus} onCalculate={calcRoute}
+            onRouteUpdate={(r) => update((x) => (x.draft && x.draft.route?.key === r.key && pairKey(x.draft.origin, x.draft.dest) === r.key ? { ...x, draft: { ...x.draft, route: r } } : x))}
+          />
           <SharingInfo />
-          <div className="flex flex-col gap-3"><Button block onClick={save} busy={saving} disabled={saving} icon={<Check aria-hidden className="size-5" />}>{d.editing ? 'Save changes' : 'Confirm booking'}</Button><Button type="button" kind="secondary" block onClick={() => navigate('')} icon={<X aria-hidden className="size-5" />}>Close</Button></div>
+          <Button block onClick={save} busy={saving} disabled={saving} icon={<Check aria-hidden className="size-5" />}>{d.editing ? 'Save changes' : 'Confirm booking'}</Button>
         </div>
       )}
     </div>
   )
 }
 
-function ReviewHead({ title, onEdit }: { title: string; onEdit: () => void }) {
+function ReviewHead({ title, editLabel, onEdit, divider }: { title: string; editLabel: string; onEdit: () => void; divider?: boolean }) {
   return (
-    <div className="mb-3 flex items-center justify-between gap-2">
+    <div className={cx('mb-3 flex items-center justify-between gap-2', divider && 'mt-5 border-t border-line pt-4')}>
       <h2 className="m-0 text-[1.25rem] font-bold">{title}</h2>
-      <Button kind="ghost" className="-mr-2 min-h-12 px-3 text-[1rem]" onClick={onEdit} icon={<Pencil aria-hidden className="size-4" />} aria-label={`Edit ${title.toLowerCase()}`}>Edit</Button>
+      <Button kind="ghost" className="-mr-2 min-h-12 px-3 text-[1rem]" onClick={onEdit} icon={<Pencil aria-hidden className="size-4" />} aria-label={editLabel}>Edit</Button>
     </div>
   )
 }
@@ -431,23 +427,25 @@ function UsualNeedsCard({ d }: { d: Draft }) {
   const saved = s.prefs.usualNeeds
   const matches = !!saved && sameTravelNeeds(d, saved)
   return (
-    <Card>
-      <h2 className="mt-0 mb-2 text-[1.25rem] font-bold">Usual travel needs</h2>
-      <p className="mt-0 mb-4 text-[1rem] leading-relaxed text-ink-2" aria-live="polite">
+    <section aria-labelledby="usual-h" className="rounded-2xl bg-mint p-4 sm:p-5">
+      <h2 id="usual-h" className="m-0 text-[1.125rem] font-bold">Usual travel needs</h2>
+      <p className="mt-1 mb-3 text-[1rem] leading-snug text-ink-2" aria-live="polite">
         {matches
-          ? 'These details are saved for future rides on this device. Check pickup instructions for each ride.'
+          ? 'Saved for future rides on this device.'
           : saved
-            ? 'Your changes apply to this ride. Update your usual needs to use these details for future rides.'
-            : 'Save your mobility needs, companions and pickup instructions to fill them in automatically next time.'}
+            ? 'These changes are for this ride only.'
+            : 'Fill these in automatically next time.'}
       </p>
-      <Button
-        type="button" kind="secondary" block disabled={matches}
-        onClick={() => saveUsualNeeds(d)}
-        icon={matches ? <Check aria-hidden className="size-5" /> : <Star aria-hidden className="size-5" />}
-      >
-        {matches ? 'Usual needs saved' : saved ? 'Update my usual needs' : 'Save as my usual needs'}
-      </Button>
-      {saved && <Button type="button" kind="ghost" block className="mt-2" onClick={removeUsualNeeds}>Remove saved needs</Button>}
-    </Card>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button" kind="secondary" disabled={matches}
+          onClick={() => saveUsualNeeds(d)}
+          icon={matches ? <Check aria-hidden className="size-5" /> : <Star aria-hidden className="size-5" />}
+        >
+          {matches ? 'Usual needs saved' : saved ? 'Update my usual needs' : 'Save as my usual needs'}
+        </Button>
+        {saved && <Button type="button" kind="ghost" onClick={removeUsualNeeds}>Remove saved needs</Button>}
+      </div>
+    </section>
   )
 }

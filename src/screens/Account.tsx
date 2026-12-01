@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Star, Trash2, Plus } from 'lucide-react'
-import { useStore, navigate } from '../lib/store'
-import type { Place, TextSize } from '../lib/types'
+import { useStore, navigate, useStudyMode } from '../lib/store'
+import type { Place } from '../lib/types'
 import AddressCombobox from '../components/AddressCombobox'
-import { Button, Card, ConfirmDialog, Field, OsmCredit, cx, inputCls, describedBy } from '../components/ui'
-
-const SIZES: [TextSize, string, string][] = [['standard', 'Standard', 'text-[1.125rem]'], ['large', 'Large', 'text-[1.3rem]'], ['largest', 'Largest', 'text-[1.5rem]']]
+import { Button, Card, ConfirmDialog, Field, OsmCredit, inputCls, describedBy } from '../components/ui'
+import { TextSizePicker } from '../components/TextSize'
 
 export default function Account({ section }: { section?: string | null }) {
   const { s, setPrefs, removePlace, resetAll, showToast, announce } = useStore()
+  const studyMode = useStudyMode()
   const [name, setName] = useState(s.prefs.name)
   const [nameSaved, setNameSaved] = useState(false)
   const [confirmAll, setConfirmAll] = useState(false)
@@ -36,42 +36,13 @@ export default function Account({ section }: { section?: string | null }) {
   const placeToRemove = s.places.find((p) => p.id === confirmPlace)
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-6 px-4 pt-2 pb-12 md:pt-6 sm:px-6">
-      <h1 ref={h} tabIndex={-1} className="m-0 text-[2rem] leading-tight font-extrabold tracking-[-0.02em] outline-none">Account</h1>
-
-      <Card>
-        <h2 id="profile-h" tabIndex={-1} className="mt-0 mb-4 scroll-mt-24 text-[1.375rem] font-bold outline-none">Your name</h2>
-        <form onSubmit={saveName} className="space-y-4">
-          <Field id="display-name" label="Name to show" optional hint="Used to greet you on the Home screen">
-            <input
-              id="display-name" type="text" autoComplete="given-name" maxLength={40} value={name}
-              aria-describedby="display-name-hint"
-              onChange={(e) => { setName(e.target.value); setNameSaved(false) }}
-              className={inputCls()}
-            />
-          </Field>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={name.trim() === s.prefs.name}>Save name</Button>
-            {nameSaved && <span role="status" className="inline-flex items-center gap-1.5 font-bold text-teal-dark"><Check aria-hidden className="size-5" /> Saved</span>}
-          </div>
-        </form>
-      </Card>
+    <div className="mx-auto w-full max-w-2xl space-y-6 px-4 pt-6 pb-12 sm:px-6">
+      <h1 ref={h} tabIndex={-1} className="m-0 text-[2rem] leading-tight font-extrabold tracking-[-0.02em] outline-none">Settings</h1>
 
       <Card>
         <h2 id="text-h" tabIndex={-1} className="mt-0 mb-1 scroll-mt-24 text-[1.375rem] font-bold outline-none">Text size</h2>
         <p className="mt-0 mb-4 text-ink-2">Changes apply right away.</p>
-        <fieldset className="m-0 min-w-0 border-0 p-0">
-          <legend className="sr-only">Text size</legend>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {SIZES.map(([k, l, cls]) => (
-              <label key={k} className={cx('flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-[#1F5FBF]', s.prefs.text === k ? 'border-teal bg-mint' : 'border-line-strong bg-white hover:bg-canvas')}>
-                <input type="radio" name="text-size" checked={s.prefs.text === k} onChange={() => { setPrefs({ text: k }); announce(`${l} text`) }} className="size-6 shrink-0 accent-teal" />
-                <span aria-hidden className={cx('font-extrabold', cls)}>Aa</span>
-                <span className="font-bold">{l}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <TextSizePicker row />
       </Card>
 
       <Card>
@@ -96,12 +67,32 @@ export default function Account({ section }: { section?: string | null }) {
         <AddPlaceForm />
       </Card>
 
-      <Card className="border-mint-2 bg-gradient-to-br from-mint to-white">
-        <p className="mt-0 mb-2 text-[0.8125rem] font-extrabold uppercase tracking-[0.13em] text-teal-dark">Ride comparison</p>
-        <h2 className="mt-0 mb-2 text-[1.375rem] font-bold">A closer look at your options</h2>
-        <p className="mt-0 mb-4 text-ink-2">Compare a current itinerary with an optimized shared ride in a guided research session.</p>
-        <Button kind="secondary" block onClick={() => navigate('e3')}>Open ride comparison</Button>
+      <Card>
+        <h2 id="profile-h" tabIndex={-1} className="mt-0 mb-4 scroll-mt-24 text-[1.375rem] font-bold outline-none">Your name</h2>
+        <form onSubmit={saveName} className="space-y-4">
+          <Field id="display-name" label="Name to show" optional hint="Used to greet you on the Home screen">
+            <input
+              id="display-name" type="text" autoComplete="given-name" maxLength={40} value={name}
+              aria-describedby="display-name-hint"
+              onChange={(e) => { setName(e.target.value); setNameSaved(false) }}
+              className={inputCls()}
+            />
+          </Field>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={name.trim() === s.prefs.name}>Save name</Button>
+            {nameSaved && <span role="status" className="inline-flex items-center gap-1.5 font-bold text-teal-dark"><Check aria-hidden className="size-5" /> Saved</span>}
+          </div>
+        </form>
       </Card>
+
+      {studyMode && (
+        <Card className="border-mint-2 bg-gradient-to-br from-mint to-white">
+          <p className="mt-0 mb-2 text-[0.8125rem] font-extrabold uppercase tracking-[0.13em] text-teal-dark">Ride comparison</p>
+          <h2 className="mt-0 mb-2 text-[1.375rem] font-bold">A closer look at your options</h2>
+          <p className="mt-0 mb-4 text-ink-2">Compare a current itinerary with an optimized shared ride in a guided research session.</p>
+          <Button kind="secondary" block onClick={() => navigate('e3')}>Open ride comparison</Button>
+        </Card>
+      )}
 
       <Card>
         <h2 className="mt-0 mb-1 text-[1.375rem] font-bold">Your information</h2>
