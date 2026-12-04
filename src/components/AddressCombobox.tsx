@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react'
 import { MapPin, X, Loader2, Star, PencilLine, CheckCircle2, AlertTriangle, RotateCw } from 'lucide-react'
 import type { Place, SavedPlace } from '../lib/types'
 import { searchPlaces, locatePlace, placeText, pointKey, SearchTimeout, activeProvider } from '../lib/geocode'
+import { knownOutside } from '../lib/serviceArea'
 import { cx, describedBy } from './ui'
 
 interface Opt { key: string; kind: 'saved' | 'result' | 'manual'; place: Place; fill: string; title: string; sub: string; note?: string }
@@ -71,7 +72,7 @@ export default function AddressCombobox({
       ? results.map<Opt>((p, i) => ({
           key: 'r' + i + (p.providerId ?? ''), kind: 'result', place: p, fill: placeText(p),
           title: p.name ?? p.label.split(', ')[0], sub: p.name ? p.label : p.label.split(', ').slice(1).join(', ') || p.label,
-          note: p.noHouseNumber ? 'No house number listed' : undefined,
+          note: knownOutside(p) ? 'Outside the Access-A-Ride service area' : p.noHouseNumber ? 'No house number listed' : undefined,
         }))
       : []
     const manual = q.length >= 3 && query !== null && ['done', 'error', 'timeout'].includes(status)
@@ -254,7 +255,7 @@ export default function AddressCombobox({
         </div>
       )}
 
-      {place?.located && (
+      {place?.located && !error && (
         <p className="mt-2 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-brand-dark">
           <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>Located{place.noHouseNumber ? ' (no house number in map data — add entrance details later)' : ''}</span>

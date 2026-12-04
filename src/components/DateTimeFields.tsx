@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react'
 import { addDateSlashes, dateTextFromValue, dateValueFromText, formatDateText, from24, isRealIsoDate, parseDateText, toIso, type Period } from '../lib/dateInput'
 import { cx, inputCls } from './ui'
 import { soonestPickup, wallMinutes } from '../lib/pickup'
-import { earliestTripMinute, formatDate, formatTime, isBookableTripTime, nyNow } from '../lib/time'
+import { PICKUP_NOTICE_MIN, earliestTripMinute, formatDate, formatTime, isBookableTripTime, noticeText, nyNow } from '../lib/time'
 
 const WEEKDAYS: [string, string][] = [['Sun', 'Sunday'], ['Mon', 'Monday'], ['Tue', 'Tuesday'], ['Wed', 'Wednesday'], ['Thu', 'Thursday'], ['Fri', 'Friday'], ['Sat', 'Saturday']]
 const utc = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)) }
@@ -346,7 +346,7 @@ function Wheel({ label, items, initial, onIndex, apiRef, autoFocus }: {
   )
 }
 
-function TimeSheet({ title, initial, tripDate, step, leadMin, onDone, onClear, onCancel }: {
+function TimeSheet({ title, initial, tripDate, step, leadMin, notice, onDone, onClear, onCancel }: {
   title: string
   initial: { h: number; m: number; p: number }
   tripDate?: string
@@ -354,6 +354,8 @@ function TimeSheet({ title, initial, tripDate, step, leadMin, onDone, onClear, o
   step: number
   /** For arrive-by times: minutes from pickup to arrival. */
   leadMin: number
+  /** Minutes of notice the chosen time needs. */
+  notice: number
   onDone: (v: string) => void
   onClear: () => void
   onCancel: () => void
@@ -366,7 +368,7 @@ function TimeSheet({ title, initial, tripDate, step, leadMin, onDone, onClear, o
   const mr = useRef<WheelApi | null>(null)
   const pr = useRef<WheelApi | null>(null)
   // Earliest selectable minute, rounded up to the step so every wheel value lands on it (e.g. 10:03 → 10:05).
-  const earliest = tripDate === undefined ? 0 : earliestTripMinute(tripDate, now)
+  const earliest = tripDate === undefined ? 0 : earliestTripMinute(tripDate, now, notice)
   const first = earliest === null ? null : Math.ceil(earliest / step) * step
   const last = 1440 - step
   const available = first !== null && first <= last
@@ -384,7 +386,7 @@ function TimeSheet({ title, initial, tripDate, step, leadMin, onDone, onClear, o
     ? 'Choose a trip date before selecting a time.'
     : tripDate < nyNow(now).date
       ? 'Choose today or a future date.'
-      : 'Times must be at least 1 hour from now, so no times are left on this date. For a ride after midnight, choose the next date.'
+      : `Times must be at least ${noticeText(notice)} from now, so no times are left on this date. For a ride after midnight, choose the next date.`
   // Explains missing earlier times, and arrive-by times the soonest pickup cannot make.
   const limited = tripDate !== undefined && available && first > 0
   const soonest = soonestPickup(now)
@@ -394,7 +396,7 @@ function TimeSheet({ title, initial, tripDate, step, leadMin, onDone, onClear, o
   const mayBeLate = available && onTime > first
   const limitText = mayBeLate
     ? `The soonest pickup is ${formatTime(soonest.slice(11))}${onTime < 1440 ? `. If you choose a time before ${formatTime(clock(onTime))}, you may arrive late.` : ', so you may arrive late.'}`
-    : 'Choose a time at least 1 hour from now.'
+    : `Choose a time at least ${noticeText(notice)} from now.`
   // Midnight starts a new date, so say which one.
   const shortDay = (iso: string) => formatDate(iso, { weekday: 'short', month: 'short', day: 'numeric' })
   const midnightText = tripDate === undefined || !available ? '0 is midnight (12 AM).'
@@ -421,7 +423,7 @@ function TimeSheet({ title, initial, tripDate, step, leadMin, onDone, onClear, o
     const m = minutes[mr.current?.getIndex() ?? minutes.indexOf(minute)]
     const p = periods[pr.current?.getIndex() ?? periods.indexOf(period)]
     const value = h && m && p ? clock(absoluteHour(h, p) * 60 + Number(m)) : null
-    if (!value || (tripDate !== undefined && !isBookableTripTime(tripDate, value))) {
+    if (!value || (tripDate !== undefined && !isBookableTripTime(tripDate, value, new Date(), notice))) {
       setNow(new Date())
       setError('That time is now too soon. Choose a later time.')
       return
@@ -485,7 +487,7 @@ function TimeSheet({ title, initial, tripDate, step, leadMin, onDone, onClear, o
  * or a typing field). Stores 24-hour HH:mm; only Done commits. 0 = midnight (12 AM), 12 PM = noon.
  * Minutes move in `minuteStep` steps: 5 by default so riders pick from 12 values, not 60.
  */
-export function TimeField({ id, value, onChange, describedBy, invalid, inputRef, label, emptyLabel, tripDate, minuteStep = 5, leadMin = 0 }: {
+export function TimeField({ id, value, onChange, describedBy, invalid, inputRef, label, emptyLabel, tripDate, minuteStep = 5, leadMin = 0, noticeMin = PICKUP_NOTICE_MIN }: {
   id: string
   value: string
   onChange: (v: string) => void
@@ -499,6 +501,8 @@ export function TimeField({ id, value, onChange, describedBy, invalid, inputRef,
   minuteStep?: number
   /** For arrive-by times: minutes from pickup to arrival, to say which choices may be late. */
   leadMin?: number
+  /** Minutes of notice the chosen time needs: 60 for a pickup time, 120 for an arrive-by time. */
+  noticeMin?: number
 }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -531,6 +535,7 @@ export function TimeField({ id, value, onChange, describedBy, invalid, inputRef,
           tripDate={tripDate}
           step={minuteStep}
           leadMin={leadMin}
+          notice={noticeMin}
           onDone={(v) => { onChange(v); close() }}
           onClear={() => { onChange(''); close() }}
           onCancel={close}

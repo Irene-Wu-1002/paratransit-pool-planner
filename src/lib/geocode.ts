@@ -1,4 +1,5 @@
 import type { Place } from './types'
+import { knownOutside } from './serviceArea.ts'
 
 export interface Around {
   /** Stores with many branches are listed closest to this point first. */
@@ -7,10 +8,14 @@ export interface Around {
   other?: Place | null
 }
 
-/** West, south, east and north edges of the NYC area that can be searched. */
-const AREA = [-74.3, 40.45, -73.65, 40.95]
-export const inServiceArea = (p: Place) =>
-  p.lat != null && p.lon != null && p.lon >= AREA[0] && p.lat >= AREA[1] && p.lon <= AREA[2] && p.lat <= AREA[3]
+/**
+ * West, south, east and north edges of the rectangle that is searched: New York City plus the Access-A-Ride corridor
+ * (see serviceArea.ts). It still holds parts of New Jersey, which are listed last and marked.
+ */
+const AREA = [-74.27, 40.48, -73.68, 40.93]
+
+/** Places in the service area first, then known outside ones, which the address box marks. */
+const areaFirst = (ps: Place[]) => [...ps.filter((p) => !knownOutside(p)), ...ps.filter(knownOutside)].slice(0, MAX_RESULTS)
 
 /**
  * Address search provider. Only the typed query text and a rough location (about 1 km) for the rider or the other end
@@ -184,9 +189,8 @@ export const photon: GeocodeProvider = {
       if (seen.has(k)) continue
       seen.add(k)
       out.push(pl)
-      if (out.length === MAX_RESULTS) break
     }
-    return out
+    return areaFirst(out)
   },
 }
 
@@ -282,7 +286,7 @@ export const google: GeocodeProvider = {
       }),
     })
     const preds: GooglePrediction[] = (json.suggestions ?? []).flatMap((s: { placePrediction?: GooglePrediction }) => s.placePrediction ?? [])
-    return rankGoogle(preds, query).flatMap((p) => normalizeGoogle(p) ?? []).slice(0, MAX_RESULTS)
+    return areaFirst(rankGoogle(preds, query).flatMap((p) => normalizeGoogle(p) ?? []))
   },
   async resolve(place, signal) {
     const id = place.providerId?.replace(/^google:/, '')

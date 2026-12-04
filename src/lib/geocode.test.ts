@@ -1,6 +1,7 @@
 // Run: node src/lib/geocode.test.ts   (no network)
 import assert from 'node:assert/strict'
-import { google, inServiceArea, normalizeGoogle, rankGoogle, rankNearby, type GooglePrediction, type PhotonFeature } from './geocode.ts'
+import { google, normalizeGoogle, rankGoogle, rankNearby, type GooglePrediction, type PhotonFeature } from './geocode.ts'
+import { inServiceArea } from './serviceArea.ts'
 import type { Place } from './types.ts'
 
 let n = 0

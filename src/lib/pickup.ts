@@ -1,7 +1,7 @@
 import type { Trip } from './types'
 import { pairKey } from './routing.ts'
 import { journeyBreakdown } from './sharedStops.ts'
-import { MIN_NOTICE_MIN, nyNow } from './time.ts'
+import { PICKUP_NOTICE_MIN, nyNow } from './time.ts'
 
 /** Length of the pickup window shown to riders. */
 export const PICKUP_WINDOW_MIN = 10
@@ -25,7 +25,7 @@ export const wallMinutes = (wall: string) => Date.parse(wall + ':00Z') / 60_000
 
 /** Soonest pickup for a ride booked now, in New York, on the 5-minute steps of the time picker. */
 export function soonestPickup(now = new Date()) {
-  const n = nyNow(new Date(Math.ceil((now.getTime() / 60_000 + MIN_NOTICE_MIN) / 5) * 5 * 60_000))
+  const n = nyNow(new Date(Math.ceil((now.getTime() / 60_000 + PICKUP_NOTICE_MIN) / 5) * 5 * 60_000))
   return `${n.date}T${n.time}`
 }
 

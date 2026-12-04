@@ -9,8 +9,8 @@ The app is designed for older adults and riders with disabilities. Accessibility
 ## Features
 
 - **Book a ride in three steps:** trip details, travel needs, review.
-  - Address search with live suggestions for the NYC area. For stores with many branches, such as CVS, the closest ones come first. "From" is sorted by distance from the rider's location if they allow it, or from the "To" address if not. "To" is sorted by distance from the "From" address.
-  - Choose a pickup time or an arrive-by time, plus an optional appointment time. Times must be at least 1 hour from now. Pickup is also at least 1 hour after booking, and the app says when that makes an arrive-by ride late.
+  - Address search with live suggestions for the Access-A-Ride service area: the five boroughs, plus 3/4 mile past the city line into Nassau and Westchester (no New Jersey). Places outside it are listed last, marked, and can't be booked. For stores with many branches, such as CVS, the closest ones come first. "From" is sorted by distance from the rider's location if they allow it, or from the "To" address if not. "To" is sorted by distance from the "From" address.
+  - Choose a pickup time or an arrive-by time, plus an optional appointment time. Pickup times must be at least 1 hour from now, and arrive-by times at least 2 hours. Pickup is also at least 1 hour after booking, and the app says when that makes an arrive-by ride late.
   - Travel needs: mobility device (none, cane/walker, wheelchair), companions, service animal, entrance, unit, driver instructions and notes.
   - On the travel-needs step, you can save your needs as defaults for future bookings.
 - **Route preview:** an interactive map and an estimated driving time and distance for each trip.
@@ -84,9 +84,10 @@ The tests are plain Node scripts with no test framework and no network access. T
 
 ```bash
 node src/lib/dateInput.test.ts     # date and time parsing and validation
-node src/lib/time.test.ts          # 1-hour booking notice and pickup estimates
+node src/lib/time.test.ts          # booking notice (1 hour pickup, 2 hours arrive-by) and pickup estimates
 node src/lib/sharedStops.test.ts   # shared-stop selection and route parsing
 node src/lib/geocode.test.ts       # closest-first ordering in address search (Photon and Google)
+node src/lib/serviceArea.test.ts   # Access-A-Ride service area (NYC + 3/4 mile into Nassau and Westchester)
 ```
 
 ### Deploying
@@ -149,6 +150,7 @@ Both parameters stay in the URL as the participant moves through the app. Study-
     │   ├── store.tsx        App state, localStorage persistence, hash navigation
     │   ├── types.ts         Data model (Place, Trip, Draft, Prefs…)
     │   ├── geocode.ts       Address search (Photon, or Google Places with a key)
+    │   ├── serviceArea.ts   Access-A-Ride service area check (city limits in nycBoundary.ts)
     │   ├── routing.ts       OSRM routing with caching and rate limiting
     │   ├── sharedStops.ts   Shared-stop estimates and journey breakdown
     │   ├── dateInput.ts     Typed date and time parsing
