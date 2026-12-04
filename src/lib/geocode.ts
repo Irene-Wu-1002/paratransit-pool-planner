@@ -69,32 +69,80 @@ const SAME_SITE_M = 300
 
 const words = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
-const isUtility = ({ properties: p }: PhotonFeature) => p.osm_key === 'amenity' && UTILITIES.has(p.osm_value)
+/** Words riders add to a kind of place ("dialysis center") that say nothing about which kind it is. */
+const FILLER = new Set(['center', 'centre', 'store', 'shop', 'office', 'the', 'inc', 'llc'])
+/** Streets, neighborhoods and plain addresses, which are never a kind-of-place match. */
+const AREA_KEYS = new Set(['highway', 'place', 'boundary'])
+
+const isUtility = ({ properties: p }: PhotonFeature) =>
+  (p.osm_key === 'amenity' && UTILITIES.has(p.osm_value)) ||
+  p.osm_key === 'information' ||
+  (p.osm_key === 'tourism' && p.osm_value === 'information')
 function isStore(f: PhotonFeature) {
   const { osm_key: k, osm_value: v } = f.properties
   if (k === 'building') return STORE_BUILDINGS.has(v)
   return STORE_KEYS.has(k) && !LANDMARKS.has(v) && !isUtility(f)
 }
+/** A named place someone can be dropped off at, of any kind. */
+const isPlace = (f: PhotonFeature) => !!f.properties.name && !AREA_KEYS.has(f.properties.osm_key) && !isUtility(f)
+
+/** Whether every query word starts a word of `n`, in any order. */
+const hasAll = (n: string[], q: string[]) => q.every((w) => n.some((x) => x.startsWith(w)))
+/**
+ * Whether the name ends with the query words after its own first word, as in "Astoria Dialysis Center" or "MedRite
+ * Urgent Care", but not "Thompson Central Park New York" or "School of Medicine at Mount Sinai".
+ */
+const endsWithKind = (n: string[], q: string[]) => {
+  const s = n[0] === 'the' ? n.slice(1) : n
+  for (let i = 1; i + q.length <= s.length; i++) {
+    if (['at', 'of', 'on'].includes(s[i - 1])) continue
+    if (q.every((w, j) => s[i + j].startsWith(w)) && s.slice(i + q.length).every((w) => FILLER.has(w))) return true
+  }
+  return false
+}
+/** Whether the map category of `f` (amenity=pharmacy, healthcare=dialysis) is what the rider typed. */
+const isKindOf = (f: PhotonFeature, q: string[]) => {
+  const core = q.filter((w) => !FILLER.has(w))
+  const kind = words(String(f.properties.osm_value ?? '').replace(/_/g, ' '))
+  return core.length > 0 && core.every((w) => kind.some((k) => k === w || (w.length >= 4 && k.startsWith(w))))
+}
 
 /**
- * Puts the branches of a store or chain ("cvs", "costco") closest to `near` first. Photon alone lists every exact "CVS"
- * ahead of a nearer "CVS Pharmacy". Street addresses, landmarks and one-of-a-kind places keep Photon's order.
+ * Whether the rider typed a kind of place ("dialysis", "pharmacy", "urgent care") rather than the name of one. True
+ * when that is the map category of a result, or when it ends the names of two or more different places ("Astoria
+ * Dialysis Center", "Ridgewood Dialysis Center").
+ */
+export function isKindSearch(features: PhotonFeature[], q: string[]) {
+  const places = features.filter(isPlace)
+  if (places.some((f) => isKindOf(f, q))) return true
+  const named = new Set(places.map((f) => words(String(f.properties.name))).filter((n) => endsWithKind(n, q)).map((n) => n.join(' ')))
+  return named.size >= 2
+}
+
+/**
+ * Lists places closest to `near` first when the rider typed a kind of place ("dialysis", "pharmacy") or a store with
+ * many branches ("cvs", "costco"). Photon alone barely weighs distance, so a clinic across the city can come before
+ * one nearby. Street addresses, landmarks and one-of-a-kind places keep Photon's order.
  */
 export function rankNearby(features: PhotonFeature[], query: string, { near, other }: Around = {}): PhotonFeature[] {
   const q = words(query)
   if (!near?.located || near.lat == null || near.lon == null || !q.length) return features
+  const kind = isKindSearch(features, q)
   const matches = features
     .flatMap((f) => {
       const n = words(String(f.properties?.name ?? ''))
       const [lon, lat] = f.geometry?.coordinates ?? []
-      if (typeof lat !== 'number' || typeof lon !== 'number' || !isStore(f) || !q.every((w) => n.some((x) => x.startsWith(w)))) return []
+      if (typeof lat !== 'number' || typeof lon !== 'number') return []
+      if (kind ? !isPlace(f) || !(hasAll(n, q) || isKindOf(f, q)) : !isStore(f) || !hasAll(n, q)) return []
       const at: Place = { label: '', lat, lon, located: true }
       return [{ f, name: n.join(' '), at, m: metersBetween(near, at) }]
     })
-  const main = features.find((f) => !isUtility(f))
-  if (!matches.some((x) => x.f === main)) return features
-  const isChain = matches.some((a, i) => matches.slice(i + 1).some((b) => a.name === b.name && metersBetween(a.at, b.at) > SAME_STORE_M))
-  if (!isChain) return features
+  if (!kind) {
+    const main = features.find((f) => !isUtility(f))
+    if (!matches.some((x) => x.f === main)) return features
+    const isChain = matches.some((a, i) => matches.slice(i + 1).some((b) => a.name === b.name && metersBetween(a.at, b.at) > SAME_STORE_M))
+    if (!isChain) return features
+  }
 
   // Shortest names first, so "Costco" is kept over "Costco Food Court" in the same building.
   const kept: typeof matches = []
