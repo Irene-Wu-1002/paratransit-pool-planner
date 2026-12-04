@@ -8,10 +8,12 @@ import { activeProvider, metersBetween } from '../lib/geocode'
 import { useMyLocation } from '../lib/location'
 import { knownOutside, SERVICE_AREA_TEXT } from '../lib/serviceArea'
 import { fetchRoute, pairKey } from '../lib/routing'
-import { pickupLeadMin, samePickup, soonestPickup } from '../lib/pickup'
+import { PICKUP_WINDOW_MIN, pickupLeadMin, samePickup, soonestPickup } from '../lib/pickup'
+import { soloMin } from '../lib/pool'
+import { usePool } from '../lib/usePool'
 import AddressCombobox from '../components/AddressCombobox'
 import LateNote from '../components/LateNote'
-import { RouteDisclosure, type RouteStatus } from '../components/RoutePreview'
+import { RouteDisclosure, matchSummary, type RouteStatus } from '../components/RoutePreview'
 import { Button, Card, Disclosure, Field, SharingInfo, cx, inputCls, describedBy, OsmCredit } from '../components/ui'
 
 type Errors = Partial<Record<'origin' | 'dest' | 'date' | 'time' | 'appointment' | 'companions', string>>
@@ -116,9 +118,22 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
     else { wanted.current = routeKey; setRouteStatus('idle') }
   }, [routeKey])
 
+  const booked = d?.editing ? s.trips.find((t) => t.id === d.id) : undefined
+  const match = usePool(d, booked?.pool)
+  const matched = useRef<string | null>(null)
+  useEffect(() => {
+    const p = step === 3 ? match.pool : null
+    if (!p || matched.current === p.key) return
+    matched.current = p.key
+    announce(matchSummary(p))
+  }, [step, match.pool?.key])
+
   if (!d) return null
-  const checkingPickup = d.timeMode === 'arrive' && routeStatus === 'loading'
-  const booked = d.editing ? s.trips.find((t) => t.id === d.id) : undefined
+  // Confirming waits for the match, because it decides the pickup window.
+  const checkingPickup = match.state === 'loading' || (d.timeMode === 'arrive' && routeStatus === 'loading')
+  const trip = { ...d, pool: match.pool }
+  // Only a ride alone can be late, so that is the trip length the time picker checks.
+  const alone = match.state !== 'error' && d.route?.key === routeKey ? soloMin(d.route!.durationS, d.mobility) + PICKUP_WINDOW_MIN : pickupLeadMin(trip)
   // An unchanged booked pickup keeps its own limit; a new one starts 1 hour from now.
   const soonest = booked?.booking && samePickup(booked, d) ? booked.booking.soonestPickup : soonestPickup()
   const showLate = validDate(d.date) && validTime(d.time) && timeAllowed(d, d.date, 'time', booked)
@@ -163,7 +178,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
       return focusFirst(e, ORDER1)
     }
     setSaving(true)
-    const id = saveDraft()
+    const id = saveDraft({ pool: match.latest() })
     if (id) navigate(`saved/${id}`, { replace: true })
   }
 
@@ -252,7 +267,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} error={errors.time}>
                   <TimeField
-                    id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} emptyLabel="Select time" value={d.time} tripDate={d.date} leadMin={d.timeMode === 'arrive' ? pickupLeadMin(d) : 0} noticeMin={noticeMin(d.timeMode)}
+                    id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} emptyLabel="Select time" value={d.time} tripDate={d.date} leadMin={d.timeMode === 'arrive' ? alone : 0} noticeMin={noticeMin(d.timeMode)}
                     inputRef={(el) => { refs.current.time = el }}
                     invalid={!!errors.time} describedBy={describedBy('time', false, errors.time)}
                     onChange={(v) => { set({ time: v }); clearErr('time') }}
@@ -267,7 +282,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                   />
                 </Field>
               </div>
-              {showLate && <LateNote t={d} soonest={soonest} />}
+              {showLate && <LateNote t={trip} soonest={soonest} />}
               <p className="m-0 text-[0.9375rem] text-ink-2">{noticeRule(d.timeMode)} Times are New York time.</p>
             </div>
           </Card>
@@ -367,13 +382,12 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
               <Row k={d.timeMode === 'arrive' ? 'Arrive by' : 'Pick up at'} v={formatTime(d.time)} />
               {d.appointment && <Row k="Appointment" v={formatTime(d.appointment)} />}
             </dl>
-            {showLate && <LateNote t={d} soonest={soonest} className="mt-3" />}
+            {showLate && <LateNote t={trip} soonest={soonest} className="mt-3" />}
             <ReviewHead title="Travel needs" editLabel="Edit travel needs" onEdit={() => navigate('plan/2')} divider />
             <NeedsList d={d} />
           </Card>
           <RouteDisclosure
-            origin={d.origin} dest={d.dest} route={d.route} status={routeStatus} onCalculate={() => calcRoute()}
-            onRouteUpdate={(r) => update((x) => (x.draft && x.draft.route?.key === r.key && pairKey(x.draft.origin, x.draft.dest) === r.key ? { ...x, draft: { ...x.draft, route: r } } : x))}
+            t={trip} status={routeStatus} onCalculate={() => calcRoute()} match={match.state} onMatch={match.retry}
           />
           <SharingInfo />
           <Button block onClick={save} busy={saving || checkingPickup} disabled={saving || checkingPickup} icon={<Check aria-hidden className="size-5" />}>{d.editing ? 'Save changes' : 'Confirm booking'}</Button>

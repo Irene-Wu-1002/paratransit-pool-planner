@@ -1,10 +1,10 @@
 # Paratransit Pool — Ride Planner
 
-A clickable prototype of a paratransit booking app for riders in New York City, built for Cornell Tech Product Studio. Riders can book a door-to-door ride, see a real driving route on a map, review what a **shared ride** would look like, and manage their upcoming trips.
+A working prototype of a paratransit booking app for riders in New York City, built for Cornell Tech Product Studio. Riders can book a door-to-door ride, see a real driving route on a map, get matched into a **shared ride**, and manage their upcoming trips.
 
 The app is designed for older adults and riders with disabilities. Accessibility comes first: large text options, large touch targets, visible focus rings, screen-reader announcements, and one clear primary action per screen.
 
-> **This is a prototype.** It doesn't connect to any paratransit provider. Bookings, booking references and shared-ride stops are simulated in the browser, and nothing is sent to a real booking system.
+> **This is a prototype.** It doesn't connect to any paratransit provider. Bookings and booking references stay in the browser, and nothing is sent to a real booking system. Shared-ride matching is real, but the other riders are made-up examples: some are hand-written, and the rest are placed along each trip's own route.
 
 ## Features
 
@@ -14,7 +14,7 @@ The app is designed for older adults and riders with disabilities. Accessibility
   - Travel needs: mobility device (none, cane/walker, wheelchair), companions, service animal, entrance, unit, driver instructions and notes.
   - On the travel-needs step, you can save your needs as defaults for future bookings.
 - **Route preview:** an interactive map and an estimated driving time and distance for each trip.
-- **Shared-ride information:** estimated shared pickup and drop-off points along the route, and the extra time a shared ride may add (up to 20 minutes).
+- **Shared-ride matching:** before confirming, each ride is matched with other ride requests. The rider sees every stop with its time, the van's real route, and the minutes sharing adds (20 at most).
 - **My trips:** upcoming and past rides, ride status, modify booking, and cancel. Cancelling shows a warning about late-cancellation rules, and you can undo a cancellation.
 - **Saved places:** nicknamed addresses (Home, Clinic, and so on) for faster booking.
 - **Text size:** Standard, Large or Largest. You can change it from the top bar or from Settings.
@@ -31,7 +31,7 @@ The app is designed for older adults and riders with disabilities. Accessibility
 
 ### External services
 
-All of these are free, public, keyless services. Address search gets the text a rider types and a rough location (about 1 km) for the rider or the other end of the trip. The rider's own location is never saved. Routing gets the two trip locations. Notes, needs and names stay in the browser.
+All of these are free, public, keyless services. Address search gets the text a rider types and a rough location (about 1 km) for the rider or the other end of the trip. The rider's own location is never saved. Routing gets the two trip locations, the sample riders' locations, and points along the trip's route. Notes, needs and names stay in the browser.
 
 | Purpose | Service |
 | --- | --- |
@@ -85,7 +85,8 @@ The tests are plain Node scripts with no test framework and no network access. T
 ```bash
 node src/lib/dateInput.test.ts     # date and time parsing and validation
 node src/lib/time.test.ts          # booking notice (1 hour pickup, 2 hours arrive-by) and pickup estimates
-node src/lib/sharedStops.test.ts   # shared-stop selection and route parsing
+node src/lib/pool.test.ts          # shared-ride matching rules
+node src/lib/routeRiders.test.ts   # placing riders along a trip's route
 node src/lib/geocode.test.ts       # closest-first ordering in address search (Photon and Google)
 node src/lib/serviceArea.test.ts   # Access-A-Ride service area (NYC + 3/4 mile into Nassau and Westchester)
 ```
@@ -116,9 +117,28 @@ The app uses **hash routes** (`#/trips`, `#/plan/2`), so the browser Back button
 
 There is no backend and no login. All of a rider's data (preferences, saved places, trips and any in-progress booking) is saved in the browser's `localStorage` under the key `paratransit-pool:planner:v1`. Clearing site data resets the app, and so does **Settings → Remove all saved information**. A sample upcoming ride (Roosevelt Island Senior Center → Weill Cornell Medical Center) is added the first time the app loads, so there's something to look at.
 
-### Shared-ride stops
+### Shared-ride matching
 
-Shared stops aren't real pickups. `src/lib/sharedStops.ts` picks plausible points along the OSRM route on local streets, skipping highways, bridges, tunnels and ramps. The points are spread along the route and are the same every time for a given trip. Every screen uses the same set of points for that trip.
+`src/lib/pool.ts` matches a ride with one or two other riders. They come from two places:
+
+- **Sample riders** (`src/lib/sampleRiders.ts`): 67 hand-written requests that repeat every day, at real places. Most are on the Brooklyn waterfront (Red Hook to DUMBO, every 20 minutes north and every 45 minutes south). The rest are around Roosevelt Island, Queens, the Upper East Side, Midtown and southern Brooklyn. They are always tried first, so these demo areas behave the same as before.
+- **Route riders** (`src/lib/routeRiders.ts`): when no sample rider fits, up to two riders placed along the trip's own route, so a ride anywhere in the city can be shared. Their stops are on local streets of the route (never on highways, bridges or tunnels), away from both ends and from each other. The first rider rides most of the way; the second rides a shorter middle part. Their needs (mobility, companions) are random but give way to fit the van. Their times are set from the van's drive so the trip can work, but the match still has to keep every rule below. The same route always gets the same riders. Routes under 1.2 km get none, since sharing them adds more than it saves.
+
+1. Only sample riders whose trips come within 4 km of this trip are checked, up to 47 of them. The others count as too far out of the way.
+2. One OSRM table request gets the driving time between every pickup and drop-off, route riders included. The server times at most 100 points at once, which is why there's a limit of 47.
+3. The app tries every group of one or two sample riders, in every stop order. If none works, it tries both route riders together, then each alone. If that still fails (usually because slow boarding costs more than sharing saves on a short trip), it tries them once more as riders who board quickly, with no mobility device or companions.
+4. It keeps only plans that follow all of these rules:
+   - Arrive-by riders are dropped off on time, and at most 30 minutes early.
+   - Pick-up-at riders are picked up within their 10-minute window.
+   - Riders, companions and wheelchairs on board fit the van: 5 seats and 2 wheelchair spaces.
+   - No rider's trip is more than 20 minutes longer than riding alone.
+   - Sharing saves more driving than it adds to the trip of the person booking.
+   - The pickup window opens at least 1 hour after booking.
+5. It picks the plan with the most driving saved, less the minutes added for the person booking. If no plan works, the rider rides alone. With route riders this is rare: very short trips, a van already full, or a time too soon to share.
+
+The match sets the pickup window and is saved with the booking. Changing notes keeps it; changing the places, time, mobility or companions makes a new match. If travel times can't be loaded, the rider can still book, and 20 extra minutes are allowed.
+
+Driving times leave out live traffic. Boarding times, van size and the limits above are assumptions, set at the top of `pool.ts`. Saved driving counts trips with riders on board, not empty driving between trips. Booked rides keep their own stops, so changing the rules, sample riders or route riders doesn't affect them. Raising `POOL_VERSION` drops every saved match and changes the pickup windows of rides already booked.
 
 ## User research modes
 
@@ -152,7 +172,11 @@ Both parameters stay in the URL as the participant moves through the app. Study-
     │   ├── geocode.ts       Address search (Photon, or Google Places with a key)
     │   ├── serviceArea.ts   Access-A-Ride service area check (city limits in nycBoundary.ts)
     │   ├── routing.ts       OSRM routing with caching and rate limiting
-    │   ├── sharedStops.ts   Shared-stop estimates and journey breakdown
+    │   ├── pool.ts          Shared-ride matching
+    │   ├── sampleRiders.ts  Made-up ride requests to match with
+    │   ├── routeRiders.ts   Riders placed along a trip's own route
+    │   ├── usePool.ts       Loads travel times and matches as the rider edits
+    │   ├── pickup.ts        Pickup window and arrival
     │   ├── dateInput.ts     Typed date and time parsing
     │   ├── time.ts          New York–time date and time helpers
     │   └── *.test.ts        Node test scripts

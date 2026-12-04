@@ -81,3 +81,9 @@ export function isBookableTripTime(date: string, time: string, now = new Date(),
   const [hour, minute] = time.split(':').map(Number)
   return hour * 60 + minute >= first
 }
+
+/** Length of the pickup window shown to riders. */
+export const PICKUP_WINDOW_MIN = 10
+
+/** New York wall-clock time (YYYY-MM-DDTHH:mm) as a minute count, for differences only. */
+export const wallMinutes = (wall: string) => Date.parse(wall + ':00Z') / 60_000
