@@ -129,13 +129,26 @@ function layoutCallouts(m: MLMap, items: StopItem[], endpoints: { el: HTMLElemen
   })
 }
 
-export default function RouteMap({ origin, dest, route, stops = [], selected = null, onSelect }: {
+/** The van during ride playback: where it is ([lon, lat]) and the part of the route already driven. */
+export interface MapVan { lngLat: [number, number]; driven: [number, number][] }
+
+/** Top-down van icon. Static markup only; nothing from the trip goes into it. */
+function vanElement() {
+  const el = document.createElement('div')
+  el.className = 'rp-van'
+  el.setAttribute('aria-hidden', 'true')
+  el.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h11l4 4h2a1 1 0 0 1 1 1v5h-2"/><path d="M3 6v10h2"/><path d="M9 16h6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M14 6v4h4"/></svg>'
+  return el
+}
+
+export default function RouteMap({ origin, dest, route, stops = [], selected = null, onSelect, van = null }: {
   origin: Place
   dest: Place
   route: RouteEstimate
   stops?: MapStop[]
   selected?: number | null
   onSelect?: (i: number) => void
+  van?: MapVan | null
 }) {
   const el = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MLMap | null>(null)
@@ -215,6 +228,9 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
       m.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } } })
       m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } })
       m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0039A6', 'line-width': 5.5 } })
+      // Ride playback greys out the part of the route the van has already driven.
+      m.addSource('driven', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } } })
+      m.addLayer({ id: 'driven-line', type: 'line', source: 'driven', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#8A929C', 'line-width': 5.5 } })
       for (const [kind, p] of [['start', origin], ['end', dest]] as const) {
         const { btn, pop } = pinElement(kind, p)
         endpointsRef.current.push({ el: btn, lngLat: [p.lon!, p.lat!] })
@@ -284,6 +300,19 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
       if (!on && open) mk.togglePopup()
     })
   }, [selected, status, stopsSig])
+
+  // Ride playback: one van marker, moved rather than recreated on every frame.
+  const vanMarker = useRef<Marker | null>(null)
+  useEffect(() => {
+    const m = mapRef.current
+    if (status !== 'ready' || !m) return
+    const src = m.getSource('driven') as { setData?: (d: unknown) => void } | undefined
+    src?.setData?.({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: van && van.driven.length > 1 ? van.driven : [] } })
+    if (!van) { vanMarker.current?.remove(); vanMarker.current = null; return }
+    if (!vanMarker.current) vanMarker.current = new Marker({ element: vanElement(), anchor: 'center' }).setLngLat(van.lngLat).addTo(m)
+    else vanMarker.current.setLngLat(van.lngLat)
+  }, [status, van])
+  useEffect(() => () => { vanMarker.current?.remove(); vanMarker.current = null }, [status])
 
   const places = `from ${origin.name ?? origin.label} to ${dest.name ?? dest.label}`
   const desc = stops.length

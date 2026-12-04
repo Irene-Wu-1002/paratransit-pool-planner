@@ -76,4 +76,5 @@
 .rp-stop-wrap { position: relative; width: 28px; height: 28px; }
 .rp-leader { position: absolute; left: 50%; top: 50%; height: 2px; margin-top: -1px; background: #121417; transform-origin: 0 50%; pointer-events: none; display: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); }
 .rp-stop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; background: #FCCC0A; color: #121417; font-weight: 800; font-size: 14px; line-height: 1; border: 2px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); cursor: pointer; }
+.rp-van { z-index: 3; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 999px; background: #121417; color: #FCCC0A; border: 2px solid #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.4); pointer-events: none; }
 .rp-stop-wrap.is-selected .rp-stop { transform: scale(1.15); box-shadow: 0 0 0 3px #121417, 0 2px 8px rgb(0 0 0 / 0.4); }
