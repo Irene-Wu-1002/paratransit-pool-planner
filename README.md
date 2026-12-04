@@ -35,11 +35,27 @@ All of these are free, public, keyless services. Address search gets the text a 
 
 | Purpose | Service |
 | --- | --- |
-| Address search | [Photon](https://photon.komoot.io/) (OpenStreetMap data), limited to the NYC area |
+| Address search | [Photon](https://photon.komoot.io/) (OpenStreetMap data), limited to the NYC area. Optionally Google Places; see below |
 | Driving routes | [OSRM public demo server](https://project-osrm.org/), rate-limited to one request per second |
 | Map tiles | [OpenFreeMap](https://openfreemap.org/) "liberty" style |
 
 The public OSRM and Photon servers are meant for demos and light use. A real deployment would need its own hosted geocoding and routing.
+
+### Optional: Google address search
+
+OpenStreetMap is missing many NYC clinics and stores, and Photon matches only names. Address search can use [Google Places API (New)](https://developers.google.com/maps/documentation/places/web-service/place-autocomplete) instead:
+
+1. In Google Cloud, turn on **Places API (New)** for a project with billing set up. At prototype scale, usage stays within the monthly free amounts.
+2. Create an API key. Restrict it to **Places API (New)** and to the app's sites as HTTP referrers (for example `paratransit-pool-planner.web.app/*` and `localhost:*`). The key ships inside the web app, so these restrictions are what protect it.
+3. Put it in `.env.local` (git ignores it), then restart the dev server or rebuild:
+
+   ```bash
+   VITE_GOOGLE_MAPS_API_KEY=your-key
+   ```
+
+Without the key, Photon is used as before. With it, suggestions come from Google Autocomplete, and a place's location is looked up only when the rider picks it. Both calls share one session token, so Google bills them as one session. "Google Maps" is credited under the suggestions.
+
+Google's terms don't allow showing Places results on a non-Google map. This is a prototype setup. The OpenFreeMap map shows only "Pickup" and "Drop-off" for places that came from Google. Two things still don't follow the terms: those places' coordinates are drawn on that map, and saved places and trips keep Google names and addresses in the browser, where only the place ID may be kept long term. Before real use, switch the map to Google Maps and store place IDs instead.
 
 ## Getting started
 
@@ -70,7 +86,7 @@ The tests are plain Node scripts with no test framework and no network access. T
 node src/lib/dateInput.test.ts     # date and time parsing and validation
 node src/lib/time.test.ts          # 1-hour booking notice and pickup estimates
 node src/lib/sharedStops.test.ts   # shared-stop selection and route parsing
-node src/lib/geocode.test.ts       # closest-store ordering in address search
+node src/lib/geocode.test.ts       # closest-first ordering in address search (Photon and Google)
 ```
 
 ### Deploying
@@ -132,7 +148,7 @@ Both parameters stay in the URL as the participant moves through the app. Study-
     ├── lib/
     │   ├── store.tsx        App state, localStorage persistence, hash navigation
     │   ├── types.ts         Data model (Place, Trip, Draft, Prefs…)
-    │   ├── geocode.ts       Photon address search
+    │   ├── geocode.ts       Address search (Photon, or Google Places with a key)
     │   ├── routing.ts       OSRM routing with caching and rate limiting
     │   ├── sharedStops.ts   Shared-stop estimates and journey breakdown
     │   ├── dateInput.ts     Typed date and time parsing

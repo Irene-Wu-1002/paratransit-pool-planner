@@ -4,7 +4,7 @@ import { useStore, navigate, sameTravelNeeds } from '../lib/store'
 import type { Draft, Mobility, Place, Trip } from '../lib/types'
 import { nyNow, validDate, validTime, formatDate, formatTime, earliestTripMinute, isBookableTripTime, isPastTrip } from '../lib/time'
 import { DateField, TimeField } from '../components/DateTimeFields'
-import { metersBetween } from '../lib/geocode'
+import { activeProvider, metersBetween } from '../lib/geocode'
 import { useMyLocation } from '../lib/location'
 import { fetchRoute, pairKey } from '../lib/routing'
 import { pickupLeadMin, samePickup, soonestPickup } from '../lib/pickup'
@@ -198,7 +198,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
               />
               {d.dest && <SavePlaceInline text={d.destText} place={d.dest} />}
             </div>
-            <p className="mt-4 mb-0"><OsmCredit /></p>
+            {activeProvider.id === 'photon' && <p className="mt-4 mb-0"><OsmCredit /></p>}
           </Card>
 
           <Card>

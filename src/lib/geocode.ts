@@ -15,12 +15,14 @@ export const inServiceArea = (p: Place) =>
 /**
  * Address search provider. Only the typed query text and a rough location (about 1 km) for the rider or the other end
  * of the trip are sent; never notes, phone numbers or profile data.
- * Swap `activeProvider` to change geocoders without touching the UI.
+ * `activeProvider` picks Google when a key is set, and Photon otherwise, without touching the UI.
  */
 export interface GeocodeProvider {
-  id: string
-  attribution: { text: string; href: string }
+  id: 'photon' | 'google'
+  attribution: { text: string; href?: string }
   search: (query: string, signal: AbortSignal, around?: Around) => Promise<Place[]>
+  /** Looks up the location of a suggestion that came without one, once the rider picks it. */
+  resolve?: (place: Place, signal: AbortSignal) => Promise<Place>
 }
 
 const STATE_ABBR: Record<string, string> = { 'New York': 'NY', 'New Jersey': 'NJ', Connecticut: 'CT', Pennsylvania: 'PA' }
@@ -100,22 +102,26 @@ const endsWithKind = (n: string[], q: string[]) => {
   }
   return false
 }
-/** Whether the map category of `f` (amenity=pharmacy, healthcare=dialysis) is what the rider typed. */
-const isKindOf = (f: PhotonFeature, q: string[]) => {
+/** Whether one of a place's categories (pharmacy, dialysis, dialysis_center) is what the rider typed. */
+const kindMatches = (kinds: string[], q: string[]) => {
   const core = q.filter((w) => !FILLER.has(w))
-  const kind = words(String(f.properties.osm_value ?? '').replace(/_/g, ' '))
-  return core.length > 0 && core.every((w) => kind.some((k) => k === w || (w.length >= 4 && k.startsWith(w))))
+  const ks = kinds.flatMap(words)
+  return core.length > 0 && core.every((w) => ks.some((k) => k === w || (w.length >= 4 && k.startsWith(w))))
 }
+/** Whether the map category of `f` (amenity=pharmacy, healthcare=dialysis) is what the rider typed. */
+const isKindOf = (f: PhotonFeature, q: string[]) => kindMatches([String(f.properties.osm_value ?? '')], q)
+
+/** A named place in the results, with its categories. */
+export interface KindCandidate { name: string; kinds: string[] }
 
 /**
  * Whether the rider typed a kind of place ("dialysis", "pharmacy", "urgent care") rather than the name of one. True
- * when that is the map category of a result, or when it ends the names of two or more different places ("Astoria
+ * when that is the category of a result, or when it ends the names of two or more different places ("Astoria
  * Dialysis Center", "Ridgewood Dialysis Center").
  */
-export function isKindSearch(features: PhotonFeature[], q: string[]) {
-  const places = features.filter(isPlace)
-  if (places.some((f) => isKindOf(f, q))) return true
-  const named = new Set(places.map((f) => words(String(f.properties.name))).filter((n) => endsWithKind(n, q)).map((n) => n.join(' ')))
+export function isKindSearch(places: KindCandidate[], q: string[]) {
+  if (places.some((p) => kindMatches(p.kinds, q))) return true
+  const named = new Set(places.map((p) => words(p.name)).filter((n) => endsWithKind(n, q)).map((n) => n.join(' ')))
   return named.size >= 2
 }
 
@@ -127,7 +133,7 @@ export function isKindSearch(features: PhotonFeature[], q: string[]) {
 export function rankNearby(features: PhotonFeature[], query: string, { near, other }: Around = {}): PhotonFeature[] {
   const q = words(query)
   if (!near?.located || near.lat == null || near.lon == null || !q.length) return features
-  const kind = isKindSearch(features, q)
+  const kind = isKindSearch(features.filter(isPlace).map((f) => ({ name: String(f.properties.name), kinds: [String(f.properties.osm_value ?? '')] })), q)
   const matches = features
     .flatMap((f) => {
       const n = words(String(f.properties?.name ?? ''))
@@ -184,7 +190,124 @@ export const photon: GeocodeProvider = {
   },
 }
 
-export const activeProvider: GeocodeProvider = photon
+/** Google Maps Platform key for Places API (New), from `.env.local`. Without one, Photon is used. */
+const GOOGLE_KEY: string | undefined = import.meta.env?.VITE_GOOGLE_MAPS_API_KEY
+const GOOGLE_API = 'https://places.googleapis.com/v1/places'
+/**
+ * Suggestions within this distance of the trip are preferred (meters; Google allows up to 50 km). Measured in Dec 2026
+ * from Cornell Tech: at 10 km the closest "dialysis" suggestion was 5.7 km away, at 2 km it was 0.3 km. Names and
+ * addresses came back the same; at 1 km nearby hospitals started to crowd out "lenox hill hospital".
+ */
+const BIAS_RADIUS_M = 2_000
+/** Suggestions farther than this from the trip are outside the NYC area that can be searched. */
+const MAX_DISTANCE_M = 80_000
+/** Google types too general to say what kind of place something is. */
+const GENERIC_TYPES = new Set(['establishment', 'point_of_interest', 'geocode'])
+
+/** One `placePrediction` from Places Autocomplete (New). */
+export interface GooglePrediction {
+  placeId: string
+  text?: { text: string }
+  structuredFormat?: { mainText?: { text: string }; secondaryText?: { text: string } }
+  types?: string[]
+  distanceMeters?: number
+}
+
+const noCountry = (s: string) => s.replace(/,\s*(USA|United States)$/, '')
+
+/** A suggestion as a place whose location is looked up only when the rider picks it. */
+export function normalizeGoogle(p: GooglePrediction): Place | null {
+  const main = p.structuredFormat?.mainText?.text ?? p.text?.text
+  if (!p.placeId || !main) return null
+  const rest = noCountry(p.structuredFormat?.secondaryText?.text ?? '')
+  const named = !!rest && !!p.types?.includes('establishment')
+  return {
+    label: named ? rest : [main, rest].filter(Boolean).join(', '),
+    name: named ? main : undefined,
+    providerId: `google:${p.placeId}`,
+    located: false,
+  }
+}
+
+/**
+ * Drops suggestions far outside the NYC area, and lists the closest first when the rider typed a kind of place
+ * ("dialysis", "pharmacy"), or when suggestions share a name: branches of a chain ("Costco Wholesale") or the same
+ * address in different towns ("1 East 1st Street"). Other names, landmarks and addresses keep Google's order.
+ */
+export function rankGoogle(preds: GooglePrediction[], query: string): GooglePrediction[] {
+  const inArea = preds.filter((p) => p.distanceMeters == null || p.distanceMeters <= MAX_DISTANCE_M)
+  const q = words(query)
+  const main = (p: GooglePrediction) => (p.structuredFormat?.mainText?.text ?? p.text?.text ?? '').toLowerCase()
+  const sameName = new Set(inArea.map(main)).size < inArea.length
+  // Google adds a branch or doctor after the name: "CityMD East 37th Urgent Care - NYC", "… Dialysis Center: Greaney MD".
+  const places = inArea
+    .filter((p) => p.types?.includes('establishment'))
+    .map((p) => ({ name: main(p).split(/ [-–|] |: /)[0], kinds: (p.types ?? []).filter((t) => !GENERIC_TYPES.has(t)) }))
+  if (!q.length || !(sameName || isKindSearch(places, q))) return inArea
+  return [...inArea].sort((a, b) => (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity))
+}
+
+/** One token from the first letter typed to the place picked, so Google bills the suggestions as one session. */
+let session = ''
+const sessionToken = () => (session ||= globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`)
+
+async function googleFetch(url: string, init: RequestInit) {
+  const res = await fetch(url, { ...init, headers: { 'X-Goog-Api-Key': GOOGLE_KEY ?? '', ...init.headers } })
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    console.warn('Google Places:', json?.error?.message ?? res.status)
+    throw new Error(`Search failed (${res.status})`)
+  }
+  return json
+}
+
+export const google: GeocodeProvider = {
+  id: 'google',
+  attribution: { text: 'Google Maps' },
+  async search(query, signal, around) {
+    const at = roughly(around?.near)
+    const point = at && { latitude: Number(at.lat), longitude: Number(at.lon) }
+    const area = { rectangle: { low: { latitude: AREA[1], longitude: AREA[0] }, high: { latitude: AREA[3], longitude: AREA[2] } } }
+    const json = await googleFetch(`${GOOGLE_API}:autocomplete`, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        input: query,
+        sessionToken: sessionToken(),
+        languageCode: 'en',
+        includedRegionCodes: ['us'],
+        // Near the trip when it is known (and how far each suggestion is); otherwise only inside the NYC area.
+        ...(point ? { locationBias: { circle: { center: point, radius: BIAS_RADIUS_M } }, origin: point } : { locationRestriction: area }),
+      }),
+    })
+    const preds: GooglePrediction[] = (json.suggestions ?? []).flatMap((s: { placePrediction?: GooglePrediction }) => s.placePrediction ?? [])
+    return rankGoogle(preds, query).flatMap((p) => normalizeGoogle(p) ?? []).slice(0, MAX_RESULTS)
+  },
+  async resolve(place, signal) {
+    const id = place.providerId?.replace(/^google:/, '')
+    if (!id) return place
+    const json = await googleFetch(`${GOOGLE_API}/${encodeURIComponent(id)}?sessionToken=${encodeURIComponent(sessionToken())}`, {
+      signal,
+      // Essentials fields only; the name already came with the suggestion.
+      headers: { 'X-Goog-FieldMask': 'location,formattedAddress,addressComponents' },
+    })
+    session = ''
+    const { latitude: lat, longitude: lon } = json.location ?? {}
+    if (typeof lat !== 'number' || typeof lon !== 'number') throw new Error('Place has no location')
+    const parts: { types?: string[] }[] = json.addressComponents ?? []
+    return {
+      ...place,
+      label: noCountry(String(json.formattedAddress ?? '')) || place.label,
+      lat,
+      lon,
+      located: true,
+      noHouseNumber: !parts.some((c) => c.types?.includes('street_number')),
+    }
+  },
+}
+
+export const activeProvider: GeocodeProvider = GOOGLE_KEY ? google : photon
 
 /** Rough location sent to the provider: two decimals, about 1 km. */
 function roughly(p?: Place | null) {
@@ -197,20 +320,15 @@ export const pointKey = (p?: Place | null) => (p?.located ? `${p.lat},${p.lon}` 
 const cache = new Map<string, Place[]>()
 export class SearchTimeout extends Error {}
 
-/** Cached, abortable search with a timeout. */
-export async function searchPlaces(query: string, signal: AbortSignal, around: Around = {}, timeoutMs = 8000): Promise<Place[]> {
-  const key = `${activeProvider.id}:${pointKey(around.near)}:${pointKey(around.other)}:${query.trim().toLowerCase().replace(/\s+/g, ' ')}`
-  const hit = cache.get(key)
-  if (hit) return hit
+/** Runs `run` with an abort signal that also fires after `timeoutMs`, which then rejects with SearchTimeout. */
+async function withTimeout<T>(signal: AbortSignal, timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const ctrl = new AbortController()
   let timedOut = false
   const t = setTimeout(() => { timedOut = true; ctrl.abort() }, timeoutMs)
   const onAbort = () => ctrl.abort()
   signal.addEventListener('abort', onAbort)
   try {
-    const r = await activeProvider.search(query.trim(), ctrl.signal, around)
-    cache.set(key, r)
-    return r
+    return await run(ctrl.signal)
   } catch (e) {
     if (timedOut) throw new SearchTimeout('timeout')
     throw e
@@ -218,6 +336,23 @@ export async function searchPlaces(query: string, signal: AbortSignal, around: A
     clearTimeout(t)
     signal.removeEventListener('abort', onAbort)
   }
+}
+
+/** Cached, abortable search with a timeout. */
+export async function searchPlaces(query: string, signal: AbortSignal, around: Around = {}, timeoutMs = 8000): Promise<Place[]> {
+  const key = `${activeProvider.id}:${pointKey(around.near)}:${pointKey(around.other)}:${query.trim().toLowerCase().replace(/\s+/g, ' ')}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  const r = await withTimeout(signal, timeoutMs, (s) => activeProvider.search(query.trim(), s, around))
+  cache.set(key, r)
+  return r
+}
+
+/** The picked suggestion with its location, looked up first if the provider sent it without one. */
+export async function locatePlace(place: Place, signal: AbortSignal, timeoutMs = 8000): Promise<Place> {
+  const resolve = activeProvider.resolve
+  if (place.located || !resolve) return place
+  return withTimeout(signal, timeoutMs, (s) => resolve(place, s))
 }
 
 /** Text shown in an address field for a chosen place. */
