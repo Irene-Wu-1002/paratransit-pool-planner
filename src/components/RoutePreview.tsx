@@ -77,7 +77,7 @@ export default function RoutePreview({ origin, dest, route, status, onCalculate,
   if (status === 'loading') {
     return (
       <div role="status" className="flex min-h-24 items-center gap-3 rounded-2xl bg-canvas p-4 text-[1.0625rem] text-ink-2">
-        <Loader2 aria-hidden className="spin size-6 text-teal" /> Calculating journey estimate…
+        <Loader2 aria-hidden className="spin size-6 text-brand" /> Calculating journey estimate…
       </div>
     )
   }
@@ -149,7 +149,7 @@ function SharedStopsList({ stops, state, selected, onSelect, onRetry }: {
     <section aria-labelledby="shared-stops-h" className="rounded-2xl border border-line bg-canvas/60 p-4">
       <h3 id="shared-stops-h" className="m-0 mb-2 text-[1.0625rem] font-bold">Estimated shared stops</h3>
       {state === 'loading' && (
-        <p role="status" className="m-0 flex items-center gap-2 text-[1rem] text-ink-2"><Loader2 aria-hidden className="spin size-5 text-teal" /> Finding estimated shared stops…</p>
+        <p role="status" className="m-0 flex items-center gap-2 text-[1rem] text-ink-2"><Loader2 aria-hidden className="spin size-5 text-brand" /> Finding estimated shared stops…</p>
       )}
       {state === 'error' && (
         <div role="alert">
@@ -166,9 +166,9 @@ function SharedStopsList({ stops, state, selected, onSelect, onRetry }: {
                 type="button"
                 aria-pressed={selected === i}
                 onClick={() => onSelect(i)}
-                className={cx('flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left', selected === i ? 'border-[#C98A12] bg-amber-soft' : 'border-line bg-white hover:bg-mint/50')}
+                className={cx('flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left', selected === i ? 'border-[#C98A12] bg-amber-soft' : 'border-line bg-white hover:bg-tint/50')}
               >
-                <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-white bg-[#F4B544] font-extrabold text-ink shadow-sm">{s.n}</span>
+                <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-white bg-signal font-extrabold text-ink shadow-sm">{s.n}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-bold">Shared stop {s.n}</span>
                   <span className="block text-[0.9375rem] leading-snug break-words text-ink-2">On {s.street} · about {miles(s.atM)} mi into the trip</span>

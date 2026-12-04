@@ -1,6 +1,7 @@
 import { MapPin, Search, CalendarDays, Star, Type, CircleHelp, ChevronRight, ArrowRight, Users, Clock3, Pencil } from 'lucide-react'
 import { useStore, navigate, useNavigationVariant } from '../lib/store'
 import { greeting, todayLong, formatDate, formatTime, isPastTrip } from '../lib/time'
+import CancelRide from '../components/CancelRide'
 import { Button, Card, SharingInfo, StatusPill, SectionTitle } from '../components/ui'
 import type { SavedPlace, Trip } from '../lib/types'
 
@@ -13,7 +14,7 @@ export const placeTitle = (t: { originText: string; origin: any; destText: strin
 const bookingLabel = (t: Trip) => (t.booking ? (t.booking.status === 'updated' ? 'Booking updated' : 'Confirmed') : 'Not booked')
 
 /**
- * The improved navigation (default) is the simplified Home: one main action, the next ride with its two named
+ * The improved navigation (default) is the simplified Home: one main action, the next ride with its named
  * actions, and nothing else competing for attention. The original variant stays unchanged as the E2 study baseline.
  * Each variant is its own component so switching ?nav never changes hook order.
  */
@@ -54,7 +55,7 @@ function SimpleHome() {
       <section aria-label="Book a ride" className="space-y-4">
         {d && inProgress ? (
           <Card>
-            <p className="m-0 text-[0.9375rem] font-bold text-teal-dark">{d.editing ? 'Changes not saved yet' : 'Booking in progress'}</p>
+            <p className="m-0 text-[0.9375rem] font-bold text-brand-dark">{d.editing ? 'Changes not saved yet' : 'Booking in progress'}</p>
             <p className="mt-1 mb-4 text-[1.25rem] leading-tight font-extrabold break-words">{d.destText ? `To ${placeTitle(d, 'dest')}` : `From ${placeTitle(d, 'origin')}`}</p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => navigate('plan/1')} icon={<ArrowRight aria-hidden className="size-5" />} className="flex-1 basis-40 flex-row-reverse">Continue</Button>
@@ -81,8 +82,8 @@ function SimpleHome() {
         </section>
       )}
 
-      <button type="button" onClick={() => navigate('shared')} className="flex min-h-16 w-full items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-left font-bold hover:border-teal">
-        <Users aria-hidden className="size-6 shrink-0 text-teal" />
+      <button type="button" onClick={() => navigate('shared')} className="flex min-h-16 w-full items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-left font-bold hover:border-brand">
+        <Users aria-hidden className="size-6 shrink-0 text-brand" />
         <span className="min-w-0 flex-1 break-words">Shared-ride information</span>
         <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-2" />
       </button>
@@ -95,8 +96,8 @@ function PlaceChips({ places, onPick }: { places: SavedPlace[]; onPick: (p: Save
     <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
       {places.slice(0, 6).map((p) => (
         <li key={p.id}>
-          <button type="button" onClick={() => onPick(p)} aria-label={`Book a ride to ${p.nickname}`} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-line-strong bg-white px-4 font-bold hover:border-teal hover:bg-mint">
-            <Star aria-hidden className="size-4 text-teal" /> {p.nickname}
+          <button type="button" onClick={() => onPick(p)} aria-label={`Book a ride to ${p.nickname}`} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-line-strong bg-white px-4 font-bold hover:border-brand hover:bg-tint">
+            <Star aria-hidden className="size-4 text-brand" /> {p.nickname}
           </button>
         </li>
       ))}
@@ -120,15 +121,15 @@ function OriginalHome() {
         <p className="mt-2 mb-0 text-ink-2">Book your next ride, check its status, and manage your journey in one place.</p>
       </div>
 
-      <section aria-labelledby="where-h" className="relative overflow-hidden rounded-[2rem] border border-mint-2 bg-gradient-to-br from-[#E3F2EE] via-[#EEF6F3] to-white p-5 shadow-card sm:p-7">
+      <section aria-labelledby="where-h" className="relative overflow-hidden rounded-[2rem] border border-tint-2 bg-gradient-to-br from-tint via-[#F4F7FC] to-white p-5 shadow-card sm:p-7">
         <svg aria-hidden viewBox="0 0 200 120" className="pointer-events-none absolute -top-2 -right-6 w-52 opacity-60">
-          <path d="M10 110 C 60 110, 70 60, 110 55 S 170 20, 190 10" fill="none" stroke="#9ED4C8" strokeWidth="3" strokeDasharray="2 9" strokeLinecap="round" />
-          <circle cx="190" cy="10" r="6" fill="#9ED4C8" />
+          <path d="M10 110 C 60 110, 70 60, 110 55 S 170 20, 190 10" fill="none" stroke="#9DB3E0" strokeWidth="3" strokeDasharray="2 9" strokeLinecap="round" />
+          <circle cx="190" cy="10" r="6" fill="#FCCC0A" />
         </svg>
         <h2 id="where-h" className="relative m-0 max-w-[16ch] text-[1.75rem] leading-tight font-extrabold tracking-[-0.015em]">Where would you like to go?</h2>
         {d && inProgress ? (
           <div className="relative mt-5 rounded-2xl border border-line bg-white p-4">
-            <p className="m-0 text-[0.9375rem] font-bold text-teal-dark">{d.editing ? 'Changes not saved yet' : 'Booking in progress'}</p>
+            <p className="m-0 text-[0.9375rem] font-bold text-brand-dark">{d.editing ? 'Changes not saved yet' : 'Booking in progress'}</p>
             <p className="mt-1 mb-3 font-bold break-words">{d.destText ? `To ${placeTitle(d, 'dest')}` : `From ${placeTitle(d, 'origin')}`}</p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => navigate('plan/1')} icon={<ArrowRight aria-hidden className="size-5" />} className="flex-row-reverse">Continue</Button>
@@ -139,9 +140,9 @@ function OriginalHome() {
           <button
             type="button"
             onClick={() => planTo(undefined, true)}
-            className="relative mt-5 flex min-h-16 w-full items-center gap-3 rounded-2xl border border-line-strong bg-white px-4 text-left text-[1.125rem] text-ink-2 shadow-sm hover:border-teal"
+            className="relative mt-5 flex min-h-16 w-full items-center gap-3 rounded-2xl border border-line-strong bg-white px-4 text-left text-[1.125rem] text-ink-2 shadow-sm hover:border-brand"
           >
-            <Search aria-hidden className="size-6 shrink-0 text-teal" />
+            <Search aria-hidden className="size-6 shrink-0 text-brand" />
             <span className="min-w-0 flex-1">Search for an address or place</span>
           </button>
         )}
@@ -183,20 +184,20 @@ function OriginalHome() {
 
 function Shortcut({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-left font-bold shadow-card hover:border-teal">
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-mint text-teal">{icon}</span>
+    <button type="button" onClick={onClick} className="flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-left font-bold shadow-card hover:border-brand">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-tint text-brand">{icon}</span>
       <span className="min-w-0 flex-1 break-words">{label}</span>
       <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-2" />
     </button>
   )
 }
 
-/** Next ride on Home: the summary plus its two named actions, so status and changes each have one entry. */
+/** Next ride on Home: the summary plus its named actions, so status, changes and cancelling each have one entry. */
 function NextRideCard({ t, onModify }: { t: Trip; onModify: () => void }) {
   return (
     <Card as="article" aria-labelledby={`next-ride-${t.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="m-0 text-[1rem] font-bold text-teal-dark">{formatDate(t.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>
+        <p className="m-0 text-[1rem] font-bold text-brand-dark">{formatDate(t.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>
         <StatusPill>{bookingLabel(t)}</StatusPill>
       </div>
       <h3 id={`next-ride-${t.id}`} className="mt-2 mb-0 text-[1.375rem] leading-tight font-extrabold break-words">{placeTitle(t, 'dest')}</h3>
@@ -205,6 +206,8 @@ function NextRideCard({ t, onModify }: { t: Trip; onModify: () => void }) {
       <div className="mt-5 flex flex-wrap gap-2">
         <Button kind="secondary" className="flex-1 basis-40" onClick={() => navigate(`trip/${t.id}`)} icon={<Clock3 aria-hidden className="size-5" />}>Ride status</Button>
         <Button kind="secondary" className="flex-1 basis-40" onClick={onModify} icon={<Pencil aria-hidden className="size-5" />}>Modify booking</Button>
+        {/* This card goes away with the ride, so focus moves to the page heading instead of being lost. */}
+        <CancelRide key={t.id} t={t} dest={placeTitle(t, 'dest')} className="flex-1 basis-40" beforeCancel={() => requestAnimationFrame(() => document.querySelector<HTMLElement>('main h1')?.focus())} />
       </div>
     </Card>
   )
@@ -216,14 +219,14 @@ export function TripCard({ t }: { t: Trip }) {
     <Card as="article" className="p-0 sm:p-0">
       <button type="button" onClick={() => navigate(`trip/${t.id}`)} className="block w-full rounded-2xl p-5 text-left hover:bg-canvas/60 sm:p-6" aria-label={`Ride to ${placeTitle(t, 'dest')}, ${formatDate(t.date)}. Open details.`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="m-0 text-[1rem] font-bold text-teal-dark">{formatDate(t.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>
+          <p className="m-0 text-[1rem] font-bold text-brand-dark">{formatDate(t.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>
           {past ? <span className="text-[0.9375rem] font-semibold text-ink-2">Past</span> : <StatusPill>{bookingLabel(t)}</StatusPill>}
         </div>
         <p className="mt-2 mb-0 text-[1.375rem] leading-tight font-extrabold break-words">{placeTitle(t, 'dest')}</p>
         <p className="mt-1 mb-0 break-words text-ink-2">From {placeTitle(t, 'origin')}</p>
         <p className="mt-3 mb-0 flex items-center justify-between gap-2 font-bold">
           <span>{t.timeMode === 'arrive' ? 'Arrive by' : 'Pick up at'} {formatTime(t.time)}</span>
-          <ChevronRight aria-hidden className="size-6 text-teal" />
+          <ChevronRight aria-hidden className="size-6 text-brand" />
         </p>
       </button>
     </Card>

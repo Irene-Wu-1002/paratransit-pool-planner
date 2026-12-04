@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Draft, Prefs, SavedPlace, Store, Trip, TripFields, TravelNeeds } from './types'
 
 import { nyNow } from './time'
+import { samePickup, soonestPickup } from './pickup'
 export const STORE_KEY = 'paratransit-pool:planner:v1'
 /** Study sessions open with ?study=<id> in the hash URL (e.g. #/?study=P01); navigate() keeps it on every route. */
 export const studyIdOf = (params: URLSearchParams) => (params.get('study') ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
@@ -171,7 +172,7 @@ export function StoreProvider({ children, storageKey = STORE_KEY }: { children: 
       const now = Date.now()
       update((x) => {
         const existing = x.trips.find((t) => t.id === d.id)
-        const trip: Trip = { ...fieldsOf(d), booking: { reference: existing?.booking?.reference ?? 'PP-' + d.id.slice(-6).toUpperCase(), status: existing?.booking ? 'updated' : 'confirmed' }, createdAt: existing?.createdAt ?? now, updatedAt: now }
+        const trip: Trip = { ...fieldsOf(d), booking: { reference: existing?.booking?.reference ?? 'PP-' + d.id.slice(-6).toUpperCase(), status: existing?.booking ? 'updated' : 'confirmed', soonestPickup: existing?.booking && samePickup(existing, d) ? existing.booking.soonestPickup : soonestPickup(new Date(now)) }, createdAt: existing?.createdAt ?? now, updatedAt: now }
         const trips = existing ? x.trips.map((t) => (t.id === d.id ? trip : t)) : [...x.trips, trip]
         return { ...x, trips, draft: null }
       })
@@ -181,7 +182,9 @@ export function StoreProvider({ children, storageKey = STORE_KEY }: { children: 
       const idx = ref.current.trips.findIndex((t) => t.id === id)
       const trip = ref.current.trips[idx]
       if (!trip) return
-      update((x) => ({ ...x, trips: x.trips.filter((t) => t.id !== id) }))
+      // Unsaved changes to this ride go with it; confirming them later would book the cancelled ride again.
+      const edits = ref.current.draft?.id === id ? ref.current.draft : null
+      update((x) => ({ ...x, trips: x.trips.filter((t) => t.id !== id), draft: x.draft?.id === id ? null : x.draft }))
       showToast(doneText, {
         label: 'Undo',
         run: () => {
@@ -189,7 +192,7 @@ export function StoreProvider({ children, storageKey = STORE_KEY }: { children: 
             if (x.trips.some((t) => t.id === id)) return x
             const trips = [...x.trips]
             trips.splice(Math.min(idx, trips.length), 0, trip)
-            return { ...x, trips }
+            return { ...x, trips, draft: x.draft ?? edits }
           })
           setToast(null)
           announce('Ride restored')

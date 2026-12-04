@@ -1,14 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react'
 import { MapPin, X, Loader2, Star, PencilLine, CheckCircle2, AlertTriangle, RotateCw } from 'lucide-react'
 import type { Place, SavedPlace } from '../lib/types'
-import { searchPlaces, placeText, SearchTimeout, activeProvider } from '../lib/geocode'
+import { searchPlaces, placeText, pointKey, SearchTimeout, activeProvider } from '../lib/geocode'
 import { cx, describedBy } from './ui'
 
 interface Opt { key: string; kind: 'saved' | 'result' | 'manual'; place: Place; fill: string; title: string; sub: string; note?: string }
 type Status = 'idle' | 'loading' | 'done' | 'error' | 'timeout'
 
 export default function AddressCombobox({
-  id, label, hint, placeholder, text, place, onChange, saved = [], error, inputRef, tone = 'start',
+  id, label, hint, placeholder, text, place, onChange, saved = [], near = null, other = null, onSearch, error, inputRef, tone = 'start',
 }: {
   id: string
   label: string
@@ -18,6 +18,12 @@ export default function AddressCombobox({
   place: Place | null
   onChange: (text: string, place: Place | null) => void
   saved?: SavedPlace[]
+  /** Stores with many branches are listed closest to this point first. */
+  near?: Place | null
+  /** The other end of the trip, which is left out of the suggestions. */
+  other?: Place | null
+  /** Runs when the rider types. */
+  onSearch?: () => void
   error?: string
   inputRef?: Ref<HTMLInputElement>
   tone?: 'start' | 'end'
@@ -35,18 +41,18 @@ export default function AddressCombobox({
   const q = text.trim()
 
   useEffect(() => {
-    if (query === null) return
+    if (query === null || place) return
     const qq = query.trim()
     if (qq.length < 3) { setStatus('idle'); setResults([]); return }
     setStatus('loading')
     const ctrl = new AbortController()
     const t = setTimeout(() => {
-      searchPlaces(qq, ctrl.signal)
+      searchPlaces(qq, ctrl.signal, { near, other })
         .then((r) => { if (!ctrl.signal.aborted) { setResults(r); setStatus('done') } })
         .catch((e) => { if (!ctrl.signal.aborted) { setResults([]); setStatus(e instanceof SearchTimeout ? 'timeout' : 'error') } })
     }, 700)
     return () => { clearTimeout(t); ctrl.abort() }
-  }, [query, retry])
+  }, [query, retry, pointKey(near), pointKey(other), !place])
 
   const opts: Opt[] = useMemo(() => {
     if (place) return []
@@ -123,7 +129,7 @@ export default function AddressCombobox({
         <span aria-hidden className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2">
           {tone === 'start'
             ? <span className="block size-4 rounded-full border-[3px] border-ink bg-white" />
-            : <MapPin className="size-5 text-teal" strokeWidth={2.5} />}
+            : <MapPin className="size-5 text-brand" strokeWidth={2.5} />}
         </span>
         <input
           ref={setRefs}
@@ -142,7 +148,7 @@ export default function AddressCombobox({
           aria-describedby={describedBy(id, hint, error)}
           placeholder={placeholder}
           value={text}
-          onChange={(e) => { onChange(e.target.value, null); setQuery(e.target.value); setOpen(true) }}
+          onChange={(e) => { onChange(e.target.value, null); setQuery(e.target.value); setOpen(true); onSearch?.() }}
           onFocus={() => setOpen(true)}
           onPointerUp={(e) => {
             // Only when the rider taps the field: make room for suggestions above the on-screen keyboard.
@@ -151,7 +157,7 @@ export default function AddressCombobox({
           onClick={() => setOpen(true)}
           onKeyDown={onKey}
           className={cx(
-            'block min-h-14 w-full min-w-0 rounded-2xl border bg-white py-3 pr-14 pl-11 text-[1.125rem] text-ink placeholder:text-[#7A8996] outline-none focus:border-teal focus:ring-4 focus:ring-teal/15',
+            'block min-h-14 w-full min-w-0 rounded-2xl border bg-white py-3 pr-14 pl-11 text-[1.125rem] text-ink placeholder:text-[#6E747C] outline-none focus:border-brand focus:ring-4 focus:ring-brand/15',
             error ? 'border-red-ink' : 'border-line-strong',
           )}
         />
@@ -160,7 +166,7 @@ export default function AddressCombobox({
             type="button"
             onClick={() => { onChange('', null); setQuery(''); setOpen(true); local.current?.focus() }}
             aria-label={`Clear ${label}`}
-            className="absolute top-1/2 right-1 grid size-12 -translate-y-1/2 place-items-center rounded-xl text-ink-2 hover:bg-mint hover:text-ink"
+            className="absolute top-1/2 right-1 grid size-12 -translate-y-1/2 place-items-center rounded-xl text-ink-2 hover:bg-tint hover:text-ink"
           >
             <X aria-hidden className="size-5" />
           </button>
@@ -181,11 +187,11 @@ export default function AddressCombobox({
                 onMouseMove={() => setActive(i)}
                 className={cx(
                   'flex min-h-14 cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5',
-                  i === active ? 'bg-mint ring-2 ring-teal/40' : 'hover:bg-mint/60',
+                  i === active ? 'bg-tint ring-2 ring-brand/40' : 'hover:bg-tint/60',
                   o.kind === 'manual' && 'border-t border-line',
                 )}
               >
-                <span aria-hidden className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-mint text-teal">
+                <span aria-hidden className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-tint text-brand">
                   {o.kind === 'saved' ? <Star className="size-4" /> : o.kind === 'manual' ? <PencilLine className="size-4" /> : <MapPin className="size-4" />}
                 </span>
                 <span className="min-w-0 flex-1">
@@ -197,10 +203,10 @@ export default function AddressCombobox({
             ))}
           </ul>
           <div id={statusId} role="status" aria-live="polite" className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 px-4', msg || showCredit ? 'pt-1 pb-3' : 'h-0')}>
-            {status === 'loading' && <Loader2 aria-hidden className="spin size-5 text-teal" />}
+            {status === 'loading' && <Loader2 aria-hidden className="spin size-5 text-brand" />}
             {msg && <span className={cx('text-[0.9375rem] leading-snug text-ink-2', status === 'done' && results.length > 0 && 'sr-only')}>{msg}</span>}
             {(status === 'error' || status === 'timeout') && (
-              <button type="button" onClick={() => setRetry((n) => n + 1)} className="inline-flex min-h-12 items-center gap-1.5 rounded-xl px-3 font-bold text-teal-dark hover:bg-mint">
+              <button type="button" onClick={() => setRetry((n) => n + 1)} className="inline-flex min-h-12 items-center gap-1.5 rounded-xl px-3 font-bold text-brand-dark hover:bg-tint">
                 <RotateCw aria-hidden className="size-4" /> Try again
               </button>
             )}
@@ -214,7 +220,7 @@ export default function AddressCombobox({
       )}
 
       {place?.located && (
-        <p className="mt-2 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-teal-dark">
+        <p className="mt-2 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-brand-dark">
           <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>Located{place.noHouseNumber ? ' (no house number in map data — add entrance details later)' : ''}</span>
         </p>

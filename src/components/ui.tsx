@@ -12,9 +12,9 @@ export function Button({ kind = 'primary', busy, icon, className, children, bloc
       aria-busy={busy || undefined}
       className={cx(
         'inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl px-5 py-3 text-center text-[1.0625rem] leading-tight font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-        kind === 'primary' && 'bg-teal text-white shadow-[0_1px_0_rgb(0_0_0/0.08)] hover:bg-teal-dark [&_svg]:text-white',
-        kind === 'secondary' && 'border border-line-strong bg-white text-ink hover:bg-mint [&_svg]:text-teal',
-        kind === 'ghost' && 'text-teal-dark hover:bg-mint',
+        kind === 'primary' && 'bg-brand text-white shadow-[0_1px_0_rgb(0_0_0/0.08)] hover:bg-brand-dark [&_svg]:text-white',
+        kind === 'secondary' && 'border border-line-strong bg-white text-ink hover:bg-tint [&_svg]:text-brand',
+        kind === 'ghost' && 'text-brand-dark hover:bg-tint',
         kind === 'danger' && 'border border-[#E6B4AE] bg-white text-red-ink hover:bg-red-soft',
         block && 'w-full',
         className,
@@ -34,17 +34,17 @@ export function Card({ children, className, as: As = 'section', ...rest }: { chi
   )
 }
 
-export function Brand({ size = 40, withName = true, compact = false }: { size?: number; withName?: boolean; compact?: boolean }) {
+export function Brand({ size = 40, withName = true, compact = false, onDark = false }: { size?: number; withName?: boolean; compact?: boolean; onDark?: boolean }) {
   return (
     <span className={cx('inline-flex max-w-full min-w-0 items-center', compact ? 'gap-2' : 'gap-3')}>
       <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden className="shrink-0">
-        <rect width="40" height="40" rx="12" fill="#087E79" />
+        <rect width="40" height="40" rx="12" fill="#0039A6" />
         <path d="M11 29c0-6 4-8 9-8s9-3 9-9" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-        <circle cx="11" cy="29" r="3.6" fill="#142C43" stroke="#fff" strokeWidth="2" />
-        <circle cx="29" cy="11" r="4.2" fill="#BFE6DC" stroke="#fff" strokeWidth="2" />
+        <circle cx="11" cy="29" r="3.6" fill="#121417" stroke="#fff" strokeWidth="2" />
+        <circle cx="29" cy="11" r="4.2" fill="#FCCC0A" stroke="#fff" strokeWidth="2" />
       </svg>
       {/* Compact (phone bar) truncates rather than wrapping when the largest text size meets a narrow screen. */}
-      {withName && <span className={cx('min-w-0 font-extrabold tracking-[-0.01em] text-ink', compact ? 'truncate text-[1.0625rem] leading-tight' : 'text-[1.1875rem] leading-none')}>Paratransit Pool</span>}
+      {withName && <span className={cx('min-w-0 font-extrabold tracking-[-0.01em]', onDark ? 'text-white' : 'text-ink', compact ? 'truncate text-[1.0625rem] leading-tight' : 'text-[1.1875rem] leading-none')}>Paratransit Pool</span>}
     </span>
   )
 }
@@ -73,7 +73,7 @@ export function Field({ id, label, hint, error, optional, children }: { id: stri
 
 export const inputCls = (err?: string) =>
   cx(
-    'block min-h-14 w-full min-w-0 rounded-2xl border bg-white px-4 py-3 text-[1.125rem] text-ink placeholder:text-[#7A8996] outline-none transition-shadow focus:border-teal focus:ring-4 focus:ring-teal/15',
+    'block min-h-14 w-full min-w-0 rounded-2xl border bg-white px-4 py-3 text-[1.125rem] text-ink placeholder:text-[#6E747C] outline-none transition-shadow focus:border-brand focus:ring-4 focus:ring-brand/15',
     err ? 'border-red-ink' : 'border-line-strong',
   )
 
@@ -91,7 +91,7 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
 /** The three things every rider should know about shared rides; one copy so Help, booking and ride pages never disagree. */
 export function SharingPoints() {
   return (
-    <ul className="m-0 list-disc space-y-2 pl-5 marker:text-teal">
+    <ul className="m-0 list-disc space-y-2 pl-5 marker:text-brand">
       <li>Paratransit rides may be shared with other riders going in a similar direction. Their personal details are kept private.</li>
       <li>Your pickup window appears in Ride status as soon as your booking is confirmed. Shared stops on the map are estimates; your transport provider sets the actual stops and their order.</li>
       <li>Shared rides may add about 20 minutes to your trip, including detours, pickups and drop-offs. Allow extra time before appointments; actual travel time may vary.</li>
@@ -107,14 +107,14 @@ export function Disclosure({ title, summary, icon, level = 2, defaultOpen = fals
   icon?: ReactNode
   level?: 2 | 3
   defaultOpen?: boolean
-  tone?: 'plain' | 'mint'
+  tone?: 'plain' | 'tint'
   children: ReactNode
 }) {
   const [open, setOpen] = useState(defaultOpen)
   const id = useId()
   const H = level === 2 ? 'h2' : 'h3'
   return (
-    <div className={cx('rounded-2xl border', tone === 'mint' ? 'border-mint-2 bg-mint' : 'border-line bg-white')}>
+    <div className={cx('rounded-2xl border', tone === 'tint' ? 'border-tint-2 bg-tint' : 'border-line bg-white')}>
       <H className="m-0">
         <button
           type="button"
@@ -123,13 +123,13 @@ export function Disclosure({ title, summary, icon, level = 2, defaultOpen = fals
           onClick={() => setOpen((o) => !o)}
           className="flex min-h-16 w-full items-center gap-3 rounded-2xl px-5 py-3 text-left text-[1.125rem] font-bold text-ink"
         >
-          {icon && <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-teal">{icon}</span>}
+          {icon && <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-brand">{icon}</span>}
           <span className="min-w-0 flex-1">
             <span className="block">{title}</span>
             {summary && <span className="block text-[1rem] font-semibold text-ink-2">{summary}</span>}
           </span>
-          <span className="shrink-0 text-[0.9375rem] font-bold text-teal-dark">{open ? 'Hide' : 'Show'}</span>
-          <ChevronDown aria-hidden className={cx('size-6 shrink-0 text-teal transition-transform', open && 'rotate-180')} />
+          <span className="shrink-0 text-[0.9375rem] font-bold text-brand-dark">{open ? 'Hide' : 'Show'}</span>
+          <ChevronDown aria-hidden className={cx('size-6 shrink-0 text-brand transition-transform', open && 'rotate-180')} />
         </button>
       </H>
       {/* Mounted only while open, so maps inside measure their real size. */}
@@ -141,7 +141,7 @@ export function Disclosure({ title, summary, icon, level = 2, defaultOpen = fals
 /** Explains shared rides without promising stop order, rider counts or exact extra time. */
 export function SharingInfo({ defaultOpen = false }: { defaultOpen?: boolean }) {
   return (
-    <Disclosure tone="mint" level={3} defaultOpen={defaultOpen} title="How shared rides work" icon={<Users className="size-5" />}>
+    <Disclosure tone="tint" level={3} defaultOpen={defaultOpen} title="How shared rides work" icon={<Users className="size-5" />}>
       <SharingPoints />
     </Disclosure>
   )
@@ -160,7 +160,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = '
       ref={ref}
       onCancel={(e) => { e.preventDefault(); onCancel() }}
       aria-labelledby="confirm-title"
-      className="m-auto w-[min(92vw,28rem)] rounded-3xl border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-[#142C43]/45"
+      className="m-auto w-[min(92vw,28rem)] rounded-3xl border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-black/50"
     >
       <div className="p-6">
         <h2 id="confirm-title" className="text-[1.375rem] leading-tight font-bold">{title}</h2>
@@ -183,7 +183,7 @@ export function ToastView({ text, action, onClose }: { text: string; action?: { 
     <div className="fade-up pointer-events-auto mx-auto flex w-full max-w-md items-center gap-2 rounded-2xl bg-ink py-2 pr-2 pl-5 text-white shadow-xl">
       <p className="min-w-0 flex-1 py-2 text-[1.0625rem] font-bold">{text}</p>
       {action && (
-        <button type="button" onClick={action.run} className="min-h-12 rounded-xl px-4 text-[1.0625rem] font-bold text-[#9FE3D5] underline underline-offset-4 hover:bg-white/10">
+        <button type="button" onClick={action.run} className="min-h-12 rounded-xl px-4 text-[1.0625rem] font-bold text-signal underline underline-offset-4 hover:bg-white/10">
           {action.label}
         </button>
       )}

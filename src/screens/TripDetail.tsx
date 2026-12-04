@@ -3,8 +3,10 @@ import { ArrowLeft, Pencil, Trash2, Repeat, Info, CheckCircle2, Users } from 'lu
 import { useStore, navigate, goBack } from '../lib/store'
 import { formatDate, formatTime, isPastTrip, NY_TZ } from '../lib/time'
 import { fetchRoute, pairKey } from '../lib/routing'
-import { journeyBreakdown } from '../lib/sharedStops'
+import { PICKUP_WINDOW_MIN, pickupPlan, timeAt } from '../lib/pickup'
+import LateNote from '../components/LateNote'
 import RoutePreview, { RouteDisclosure, type RouteStatus } from '../components/RoutePreview'
+import CancelRide, { canCancel } from '../components/CancelRide'
 import { Button, Card, ConfirmDialog, SharingPoints, StatusPill } from '../components/ui'
 import { NeedsList, Row, Stops } from './Planner'
 import { placeTitle, upcomingTrips } from './Home'
@@ -36,8 +38,7 @@ export default function TripDetail({ id }: { id: string }) {
     )
   }
   const past = isPastTrip(t.date, t.time)
-  // Only an upcoming booked ride is cancelled; past or unbooked trips are just removed from the list.
-  const cancellable = !!t.booking && !past
+  const cancellable = canCancel(t)
   const calc = () => {
     if (!t.origin || !t.dest) return
     setRs('loading')
@@ -60,7 +61,7 @@ export default function TripDetail({ id }: { id: string }) {
       <div className="hidden pb-3 md:block md:pt-3">
         <Button kind="ghost" className="-ml-3 px-3" onClick={() => goBack('trips')} icon={<ArrowLeft aria-hidden className="size-6" />}>My trips</Button>
       </div>
-      <p className="m-0 font-bold text-teal-dark">{formatDate(t.date)}</p>
+      <p className="m-0 font-bold text-brand-dark">{formatDate(t.date)}</p>
       <h1 ref={h} tabIndex={-1} className="mt-1 mb-3 text-[2rem] leading-tight font-extrabold tracking-[-0.02em] break-words outline-none">
         Ride status
       </h1>
@@ -72,7 +73,7 @@ export default function TripDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2"><Button onClick={edit} icon={<Pencil aria-hidden className="size-5" />}>Modify booking</Button><Button kind="secondary" onClick={() => navigate('shared/' + t.id)} icon={<Users aria-hidden className="size-5" />}>Shared-ride information</Button></div>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2"><Button onClick={edit} icon={<Pencil aria-hidden className="size-5" />}>Modify booking</Button><CancelRide t={t} dest={placeTitle(t, 'dest')} beforeCancel={() => navigate('trips', { replace: true })} /><Button kind="secondary" className={cancellable ? 'sm:col-span-2' : undefined} onClick={() => navigate('shared/' + t.id)} icon={<Users aria-hidden className="size-5" />}>Shared-ride information</Button></div>
       <div className="mt-6 space-y-5">
         {/* Where, when and travel needs in one card; the map sits behind Show with the journey time in its title. */}
         <Card>
@@ -92,37 +93,28 @@ export default function TripDetail({ id }: { id: string }) {
           <Info aria-hidden className="mt-0.5 size-4 shrink-0" /> Last updated {new Date(t.updatedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: NY_TZ, timeZoneName: 'short' })}
         </p>
         <Button kind="secondary" block onClick={ret} icon={<Repeat aria-hidden className="size-5" />}>Book return trip</Button>
-        <Button kind="danger" block onClick={() => setConfirm(true)} icon={<Trash2 aria-hidden className="size-5" />}>{cancellable ? 'Cancel ride' : 'Remove from My trips'}</Button>
+        {!cancellable && <Button kind="danger" block onClick={() => setConfirm(true)} icon={<Trash2 aria-hidden className="size-5" />}>Remove from My trips</Button>}
       </div>
       <ConfirmDialog
         open={confirm}
-        title={cancellable ? 'Cancel this ride?' : 'Remove this ride?'}
-        body={cancellable
-          ? <>Your ride to {placeTitle(t, 'dest')} on {formatDate(t.date, { month: 'long', day: 'numeric' })} will be cancelled. Cancelling close to pickup time may count as a late cancellation or no-show under your provider's rules.</>
-          : <>Your ride to {placeTitle(t, 'dest')} on {formatDate(t.date, { month: 'long', day: 'numeric' })} will be removed from My trips.</>}
-        confirmLabel={cancellable ? 'Cancel ride' : 'Remove'}
+        title="Remove this ride?"
+        body={<>Your ride to {placeTitle(t, 'dest')} on {formatDate(t.date, { month: 'long', day: 'numeric' })} will be removed from My trips.</>}
+        confirmLabel="Remove"
         cancelLabel="Keep ride"
         onCancel={() => setConfirm(false)}
-        onConfirm={() => { setConfirm(false); navigate('trips', { replace: true }); removeTrip(t.id, cancellable ? 'Ride cancelled' : 'Ride removed') }}
+        onConfirm={() => { setConfirm(false); navigate('trips', { replace: true }); removeTrip(t.id) }}
       />
     </div>
   )
 }
 
 
-function timeAt(t: Trip, offset: number) {
-  const date = new Date(t.date + 'T' + t.time + ':00Z')
-  date.setUTCMinutes(date.getUTCMinutes() + offset)
-  const clock = date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', timeZone:'UTC'})
-  return date.toISOString().slice(0,10) === t.date ? clock : date.toLocaleDateString('en-US', {month:'short',day:'numeric',timeZone:'UTC'}) + ', ' + clock
-}
 export function BookingStatus({t}: {t: Trip}) {
-  const travel = journeyBreakdown(t.route?.durationS ?? 1800).totalMin
-  const pickup = t.timeMode === 'arrive' ? -travel - 10 : 0
-  const arrival = t.timeMode === 'arrive' ? 0 : travel + 10
-  return <section aria-label="Booking status" className="rounded-2xl border border-mint-2 bg-mint p-5 sm:p-6">
-    <div className="flex items-center gap-3"><CheckCircle2 aria-hidden className="size-8 shrink-0 text-teal" /><div><p className="m-0 text-[1.375rem] font-extrabold text-teal-dark">{t.booking?.status === 'updated' ? 'Booking updated' : 'Ride confirmed'}</p><p className="m-0 text-[0.9375rem] text-ink-2">Booking {t.booking?.reference}</p></div></div>
-    <div className="mt-5 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-white p-4"><p className="m-0 text-[0.9375rem] font-semibold text-ink-2">Pickup window</p><p className="mt-1 mb-0 text-[1.25rem] font-extrabold">{timeAt(t,pickup)} – {timeAt(t,pickup+10)}</p></div><div className="rounded-2xl bg-white p-4"><p className="m-0 text-[0.9375rem] font-semibold text-ink-2">Estimated arrival</p><p className="mt-1 mb-0 text-[1.25rem] font-extrabold">{timeAt(t,arrival-5)} – {timeAt(t,arrival)}</p></div></div>
+  const { pickup, arrival } = pickupPlan(t, t.booking?.soonestPickup)
+  return <section aria-label="Booking status" className="rounded-2xl border border-tint-2 bg-tint p-5 sm:p-6">
+    <div className="flex items-center gap-3"><CheckCircle2 aria-hidden className="size-8 shrink-0 text-brand" /><div><p className="m-0 text-[1.375rem] font-extrabold text-brand-dark">{t.booking?.status === 'updated' ? 'Booking updated' : 'Ride confirmed'}</p><p className="m-0 text-[0.9375rem] text-ink-2">Booking {t.booking?.reference}</p></div></div>
+    <div className="mt-5 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-white p-4"><p className="m-0 text-[0.9375rem] font-semibold text-ink-2">Pickup window</p><p className="mt-1 mb-0 text-[1.25rem] font-extrabold">{timeAt(t,pickup)} – {timeAt(t,pickup+PICKUP_WINDOW_MIN)}</p></div><div className="rounded-2xl bg-white p-4"><p className="m-0 text-[0.9375rem] font-semibold text-ink-2">Estimated arrival</p><p className="mt-1 mb-0 text-[1.25rem] font-extrabold">{timeAt(t,arrival-5)} – {timeAt(t,arrival)}</p></div></div>
+    <LateNote t={t} soonest={t.booking?.soonestPickup} className="mt-4" />
     <p className="mt-4 mb-0 text-[1rem] font-semibold">{t.entrance ? 'Meet at: ' + t.entrance : 'Please be ready at your pickup address.'}</p>
     <p className="mt-3 mb-0 text-[0.9375rem] text-ink-2">Driver details will appear closer to pickup. Times may change with traffic and shared stops.</p>
   </section>

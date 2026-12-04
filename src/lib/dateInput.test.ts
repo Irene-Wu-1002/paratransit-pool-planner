@@ -1,6 +1,6 @@
 // Run: node src/lib/dateInput.test.ts
 import assert from 'node:assert/strict'
-import { isRealIsoDate, parseDateText, formatDateText, dateValueFromText, dateTextFromValue, to24, from24, timeValue, timeDraft, timeProblem, splitTypedPeriod } from './dateInput.ts'
+import { addDateSlashes, isRealIsoDate, parseDateText, formatDateText, dateValueFromText, dateTextFromValue, to24, from24, timeValue, timeDraft, timeProblem, splitTypedPeriod } from './dateInput.ts'
 import { validDate, validTime } from './time.ts'
 
 let n = 0
@@ -37,6 +37,34 @@ test('blank and partial date input stay editable and never reuse a prior valid d
   assert.equal(dateTextFromValue(partial), '11/1', 'restored after navigation')
   assert.equal(dateTextFromValue('2026-11-14'), '11/14/2026', 'existing saved ISO shown in English format')
   assert.equal(dateValueFromText('02/30/2027'), '?02/30/2027')
+})
+
+/** Types (or backspaces, "<") one key at a time, as the date field sees it. */
+const typeDate = (keys: string, start = '') => [...keys].reduce((t, k) => addDateSlashes(k === '<' ? t.slice(0, -1) : t + k, t), start)
+
+test('slashes are added while a date is typed', () => {
+  assert.equal(typeDate('12'), '12/')
+  assert.equal(typeDate('1202'), '12/02/')
+  assert.equal(typeDate('12022026'), '12/02/2026')
+  assert.equal(typeDate('120220269'), '12/02/2026', 'extra digits are ignored')
+  for (const s of ['12/02/2026', '12-02-2026', '12.02.2026']) assert.equal(typeDate(s), '12/02/2026', s)
+  assert.equal(typeDate('1/5/2027'), '01/05/2027')
+  assert.equal(typeDate('552027'), '05/05/2027', 'one-digit month and day work without a "/" key')
+  assert.equal(typeDate('5/5/2027'), '05/05/2027')
+})
+
+test('every slash can be deleted and typing can continue', () => {
+  assert.equal(typeDate('1202<'), '12/02')
+  assert.equal(typeDate('1202<<'), '12/0')
+  assert.equal(typeDate('1202<<<<<<'), '')
+  assert.equal(typeDate('12<02'), '12/02/')
+  assert.equal(typeDate('1202<<32026'), '12/03/2026')
+})
+
+test('pasted dates: digits get slashes; ISO and words are left alone', () => {
+  assert.equal(addDateSlashes('12022026'), '12/02/2026')
+  assert.equal(addDateSlashes('2027-01-05'), '2027-01-05')
+  assert.equal(addDateSlashes('Dec 2, 2026'), 'Dec 2, 2026')
 })
 
 test('12 AM / 12 PM and minute precision', () => {

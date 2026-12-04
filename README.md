@@ -9,8 +9,8 @@ The app is designed for older adults and riders with disabilities. Accessibility
 ## Features
 
 - **Book a ride in three steps:** trip details, travel needs, review.
-  - Address search with live suggestions for the NYC area.
-  - Choose a pickup time or an arrive-by time, plus an optional appointment time.
+  - Address search with live suggestions for the NYC area. For stores with many branches, such as CVS, the closest ones come first. "From" is sorted by distance from the rider's location if they allow it, or from the "To" address if not. "To" is sorted by distance from the "From" address.
+  - Choose a pickup time or an arrive-by time, plus an optional appointment time. Times must be at least 1 hour from now. Pickup is also at least 1 hour after booking, and the app says when that makes an arrive-by ride late.
   - Travel needs: mobility device (none, cane/walker, wheelchair), companions, service animal, entrance, unit, driver instructions and notes.
   - On the travel-needs step, you can save your needs as defaults for future bookings.
 - **Route preview:** an interactive map and an estimated driving time and distance for each trip.
@@ -31,7 +31,7 @@ The app is designed for older adults and riders with disabilities. Accessibility
 
 ### External services
 
-All of these are free, public, keyless services. Only the address text a rider types is sent to them. Notes, needs and names stay in the browser.
+All of these are free, public, keyless services. Address search gets the text a rider types and a rough location (about 1 km) for the rider or the other end of the trip. The rider's own location is never saved. Routing gets the two trip locations. Notes, needs and names stay in the browser.
 
 | Purpose | Service |
 | --- | --- |
@@ -68,7 +68,9 @@ The tests are plain Node scripts with no test framework and no network access. T
 
 ```bash
 node src/lib/dateInput.test.ts     # date and time parsing and validation
+node src/lib/time.test.ts          # 1-hour booking notice and pickup estimates
 node src/lib/sharedStops.test.ts   # shared-stop selection and route parsing
+node src/lib/geocode.test.ts       # closest-store ordering in address search
 ```
 
 ### Deploying

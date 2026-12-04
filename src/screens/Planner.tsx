@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpDown, X, Star, Check, Minus, Plus, Pencil, ArrowLeft, ArrowRight, Accessibility, Footprints, PersonStanding } from 'lucide-react'
 import { useStore, navigate, sameTravelNeeds } from '../lib/store'
-import type { Draft, Mobility, Place } from '../lib/types'
-import { nyNow, validDate, validTime, formatDate, formatTime, isFutureTripTime } from '../lib/time'
+import type { Draft, Mobility, Place, Trip } from '../lib/types'
+import { nyNow, validDate, validTime, formatDate, formatTime, earliestTripMinute, isBookableTripTime, isPastTrip } from '../lib/time'
 import { DateField, TimeField } from '../components/DateTimeFields'
 import { metersBetween } from '../lib/geocode'
+import { useMyLocation } from '../lib/location'
 import { fetchRoute, pairKey } from '../lib/routing'
+import { pickupLeadMin, samePickup, soonestPickup } from '../lib/pickup'
 import AddressCombobox from '../components/AddressCombobox'
+import LateNote from '../components/LateNote'
 import { RouteDisclosure, type RouteStatus } from '../components/RoutePreview'
 import { Button, Card, Disclosure, Field, SharingInfo, cx, inputCls, describedBy, OsmCredit } from '../components/ui'
 
@@ -20,7 +23,26 @@ function samePlace(a: Place, b: Place, at: string, bt: string) {
   return norm(at) === norm(bt)
 }
 
-export function validateDetails(d: Draft): Errors {
+/**
+ * New times must be at least 1 hour away. A booked ride keeps its own unchanged time until it passes, so a rider can
+ * still fix a gate code or note close to pickup. New addresses change the pickup for an arrive-by time, so they need notice.
+ */
+function timeAllowed(d: Draft, date: string, field: 'time' | 'appointment', booked?: Trip) {
+  if (isBookableTripTime(date, d[field])) return true
+  const unchanged = !!booked?.booking && booked.date === date && booked[field] === d[field] && booked.timeMode === d.timeMode &&
+    (d.timeMode === 'depart' || (norm(booked.originText) === norm(d.originText) && norm(booked.destText) === norm(d.destText)))
+  return unchanged && validTime(d[field]) && !isPastTrip(date, d[field])
+}
+
+/** Names the first time that works, matching the picker's 5-minute steps. */
+function tooSoonText(date: string) {
+  const first = Math.ceil((earliestTripMinute(date) ?? 1440) / 5) * 5
+  if (first >= 1440) return 'No times are left on this date. Choose another date.'
+  return `Choose ${formatTime(`${String(Math.floor(first / 60)).padStart(2, '0')}:${String(first % 60).padStart(2, '0')}`)} or later. Times must be at least 1 hour from now.`
+}
+
+/** `booked` is the saved ride this draft changes, if any. */
+export function validateDetails(d: Draft, booked?: Trip): Errors {
   const e: Errors = {}
   const n = nyNow()
   if (!d.originText.trim()) e.origin = 'Enter a pickup address.'
@@ -33,10 +55,10 @@ export function validateDetails(d: Draft): Errors {
   else if (d.date < n.date) e.date = 'Choose today or a future date.'
   if (!d.time) e.time = d.timeMode === 'arrive' ? 'Select the time you need to arrive.' : 'Select a pickup time.'
   else if (!validTime(d.time)) e.time = 'Select the time again.'
-  else if (!e.date && !isFutureTripTime(d.date, d.time)) e.time = 'Choose a time later than now.'
+  else if (!e.date && !timeAllowed(d, d.date, 'time', booked)) e.time = tooSoonText(d.date)
   if (d.appointment) {
     if (!validTime(d.appointment)) e.appointment = 'Select the appointment time again.'
-    else if (!e.date && !isFutureTripTime(d.date, d.appointment)) e.appointment = 'Choose an appointment time later than now.'
+    else if (!e.date && !timeAllowed(d, d.date, 'appointment', booked)) e.appointment = tooSoonText(d.date)
     else if (d.timeMode === 'arrive' && validTime(d.time) && d.appointment < d.time) e.appointment = "Appointment time can't be earlier than your arrive-by time."
   }
   return e
@@ -49,6 +71,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
   const d = s.draft
   const [routeStatus, setRouteStatus] = useState<RouteStatus>('idle')
   const [errors, setErrors] = useState<Errors>({})
+  const { here, status: locationStatus, request: requestLocation } = useMyLocation()
   const [saving, setSaving] = useState(false)
   const refs = useRef<Record<string, HTMLElement | null>>({})
   const heading = useRef<HTMLHeadingElement>(null)
@@ -57,7 +80,35 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
     if (!d && !saving) startDraft()
   }, [d, saving])
 
+  const routeKey = d ? pairKey(d.origin, d.dest) : null
+  const wanted = useRef<string | null>(null)
+  const calcRoute = (quiet = false) => {
+    if (!d?.origin || !d.dest || !routeKey) return
+    const key = routeKey
+    wanted.current = key
+    setRouteStatus('loading')
+    // Addresses may change while this loads; only the newest request may change the status.
+    fetchRoute(d.origin, d.dest)
+      .then((r) => {
+        update((x) => (x.draft && pairKey(x.draft.origin, x.draft.dest) === r.key ? { ...x, draft: { ...x.draft, route: r } } : x))
+        if (wanted.current !== key) return
+        setRouteStatus('idle')
+        if (!quiet) announce('Journey estimate ready')
+      })
+      .catch(() => { if (wanted.current === key) setRouteStatus('error') })
+  }
+  // The trip length decides which arrive-by times may be late, so look it up as soon as both addresses are known.
+  useEffect(() => {
+    if (routeKey && d?.route?.key !== routeKey) calcRoute(true)
+    else { wanted.current = routeKey; setRouteStatus('idle') }
+  }, [routeKey])
+
   if (!d) return null
+  const checkingPickup = d.timeMode === 'arrive' && routeStatus === 'loading'
+  const booked = d.editing ? s.trips.find((t) => t.id === d.id) : undefined
+  // An unchanged booked pickup keeps its own limit; a new one starts 1 hour from now.
+  const soonest = booked?.booking && samePickup(booked, d) ? booked.booking.soonestPickup : soonestPickup()
+  const showLate = validDate(d.date) && validTime(d.time) && timeAllowed(d, d.date, 'time', booked)
   const set = (patch: Partial<Draft>) => setDraft(patch)
   const clearErr = (k: keyof Errors) => errors[k] && setErrors((e) => ({ ...e, [k]: undefined }))
 
@@ -67,21 +118,8 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
     announce('Please fix the highlighted fields.')
   }
 
-  const calcRoute = () => {
-    const cur = d
-    if (!cur.origin || !cur.dest || !pairKey(cur.origin, cur.dest)) return
-    setRouteStatus('loading')
-    fetchRoute(cur.origin, cur.dest)
-      .then((r) => {
-        update((x) => (x.draft && pairKey(x.draft.origin, x.draft.dest) === r.key ? { ...x, draft: { ...x.draft, route: r } } : x))
-        setRouteStatus('idle')
-        announce('Journey estimate ready')
-      })
-      .catch(() => setRouteStatus('error'))
-  }
-
   const next1 = () => {
-    const e = validateDetails(d)
+    const e = validateDetails(d, booked)
     setErrors(e)
     if (Object.keys(e).length) return focusFirst(e, ORDER1)
     const k = pairKey(d.origin, d.dest)
@@ -97,7 +135,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
   }
   const save = () => {
     if (saving) return
-    const e = validateDetails(d)
+    const e = validateDetails(d, booked)
     if (Object.keys(e).length) {
       setErrors(e)
       navigate('plan/1')
@@ -116,12 +154,12 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
         <Button kind="ghost" className="-ml-3 px-3" onClick={() => navigate(step > 1 ? `plan/${step - 1}` : d.editing ? `trip/${d.id}` : '')} icon={<ArrowLeft aria-hidden className="size-6" />}>Back</Button>
         <Button kind="ghost" className="-mr-3 px-3" onClick={() => navigate('')} icon={<X aria-hidden className="size-6" />}>Close</Button>
       </div>
-      <p className="m-0 text-[1rem] font-bold text-teal-dark">{d.editing ? 'Modify booking' : 'Book a ride'} · Step {step} of 3</p>
+      <p className="m-0 text-[1rem] font-bold text-brand-dark">{d.editing ? 'Modify booking' : 'Book a ride'} · Step {step} of 3</p>
       <h1 ref={heading} tabIndex={-1} className="mt-1 mb-3 text-[2rem] leading-tight font-extrabold tracking-[-0.02em] outline-none">{step === 1 ? (d.editing ? 'Modify booking' : 'Book a ride') : titles[step - 1]}</h1>
       <ol aria-label="Progress" className="m-0 mb-6 grid list-none grid-cols-3 gap-2 p-0">
         {titles.map((t, i) => (
           <li key={t} aria-current={i + 1 === step ? 'step' : undefined} className="min-w-0">
-            <span aria-hidden className={cx('block h-1.5 rounded-full', i + 1 <= step ? 'bg-teal' : 'bg-line')} />
+            <span aria-hidden className={cx('block h-1.5 rounded-full', i + 1 <= step ? 'bg-brand' : 'bg-line')} />
             <span className={cx('mt-1.5 block text-[0.875rem] leading-tight font-semibold break-words', i + 1 === step ? 'text-ink' : 'text-ink-2')}>
               <span className="sr-only">{i + 1 < step ? 'Completed: ' : i + 1 === step ? 'Current: ' : ''}</span>{t}
             </span>
@@ -136,7 +174,9 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
             <div className="space-y-4">
               <AddressCombobox
                 id="origin" label="From" tone="start" placeholder="Pickup address or place"
-                text={d.originText} place={d.origin} saved={s.places} error={errors.origin}
+                hint={locationStatus === 'ask' || locationStatus === 'waiting' ? 'Allow location to see pickup places near you first.' : undefined}
+                onSearch={requestLocation}
+                text={d.originText} place={d.origin} near={here ?? d.dest} other={d.dest} saved={s.places} error={errors.origin}
                 inputRef={(el) => { refs.current.origin = el }}
                 onChange={(text, place) => { set({ originText: text, origin: place }); clearErr('origin') }}
               />
@@ -152,7 +192,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
               </div>
               <AddressCombobox
                 id="dest" label="To" tone="end" placeholder="Destination address or place"
-                text={d.destText} place={d.dest} saved={s.places} error={errors.dest}
+                text={d.destText} place={d.dest} near={d.origin} other={d.origin} saved={s.places} error={errors.dest}
                 inputRef={(el) => { refs.current.dest = el }}
                 onChange={(text, place) => { set({ destText: text, dest: place }); clearErr('dest') }}
               />
@@ -170,10 +210,10 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                   inputRef={(el) => { refs.current.date = el }}
                   invalid={!!errors.date} describedBy={describedBy('date', true, errors.date)}
                   onChange={(v) => {
-                    const clearTime = !!d.time && validDate(v) && !isFutureTripTime(v, d.time)
-                    const clearAppointment = !!d.appointment && validDate(v) && !isFutureTripTime(v, d.appointment)
+                    const clearTime = !!d.time && validDate(v) && !timeAllowed(d, v, 'time', booked)
+                    const clearAppointment = !!d.appointment && validDate(v) && !timeAllowed(d, v, 'appointment', booked)
                     set({ date: v, ...(clearTime ? { time: '' } : {}), ...(clearAppointment ? { appointment: '' } : {}) })
-                    setErrors((e) => ({ ...e, date: undefined, time: clearTime ? 'Choose a future time.' : e.time, appointment: clearAppointment ? 'Choose a future appointment time.' : e.appointment }))
+                    setErrors((e) => ({ ...e, date: undefined, time: clearTime ? tooSoonText(v) : e.time, appointment: clearAppointment ? tooSoonText(v) : e.appointment }))
                   }}
                 />
               </Field>
@@ -181,8 +221,8 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 <legend className="mb-2 p-0 text-[1.0625rem] font-bold">Timing</legend>
                 <div className="grid grid-cols-2 gap-2 rounded-2xl bg-canvas p-1.5">
                   {([['arrive', 'Arrive by'], ['depart', 'Pick up at']] as const).map(([k, l]) => (
-                    <label key={k} className={cx('flex min-h-12 cursor-pointer items-center justify-center rounded-xl px-2 text-center font-bold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-[#1F5FBF]', d.timeMode === k ? 'bg-white text-teal-dark shadow-card ring-1 ring-line' : 'text-ink-2')}>
-                      <input type="radio" name="timeMode" value={k} checked={d.timeMode === k} onChange={() => { set({ timeMode: k }); clearErr('appointment') }} className="sr-only" />
+                    <label key={k} className={cx('flex min-h-12 cursor-pointer items-center justify-center rounded-xl px-2 text-center font-bold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-[#1F5FBF]', d.timeMode === k ? 'bg-white text-brand-dark shadow-card ring-1 ring-line' : 'text-ink-2')}>
+                      <input type="radio" name="timeMode" value={k} checked={d.timeMode === k} onChange={() => { set({ timeMode: k }); clearErr('time'); clearErr('appointment') }} className="sr-only" />
                       {l}
                     </label>
                   ))}
@@ -191,7 +231,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} error={errors.time}>
                   <TimeField
-                    id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} emptyLabel="Select time" value={d.time} tripDate={d.date}
+                    id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} emptyLabel="Select time" value={d.time} tripDate={d.date} leadMin={d.timeMode === 'arrive' ? pickupLeadMin(d) : 0}
                     inputRef={(el) => { refs.current.time = el }}
                     invalid={!!errors.time} describedBy={describedBy('time', false, errors.time)}
                     onChange={(v) => { set({ time: v }); clearErr('time') }}
@@ -206,7 +246,8 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                   />
                 </Field>
               </div>
-              <p className="m-0 text-[0.9375rem] text-ink-2">Times are New York time.</p>
+              {showLate && <LateNote t={d} soonest={soonest} />}
+              <p className="m-0 text-[0.9375rem] text-ink-2">Choose times at least 1 hour from now. Times are New York time.</p>
             </div>
           </Card>
           <Button type="submit" block icon={<ArrowRight aria-hidden className="size-5" />} className="flex-row-reverse">Continue to travel needs</Button>
@@ -216,7 +257,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
       {step === 2 && (
         <form noValidate onSubmit={(e) => { e.preventDefault(); next2() }} className="fade-up space-y-5">
           {!d.editing && s.prefs.usualNeeds && sameTravelNeeds(d, s.prefs.usualNeeds) && (
-            <p className="m-0 rounded-2xl bg-mint p-4 text-[1rem] text-teal-dark">Your usual travel needs are filled in. Check them for this ride.</p>
+            <p className="m-0 rounded-2xl bg-tint p-4 text-[1rem] text-brand-dark">Your usual travel needs are filled in. Check them for this ride.</p>
           )}
           <Card>
             <fieldset className="m-0 min-w-0 border-0 p-0">
@@ -225,9 +266,9 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 {(Object.keys(MOBILITY) as Mobility[]).map((k) => {
                   const I = k === 'none' ? PersonStanding : k === 'walker' ? Footprints : Accessibility
                   return (
-                    <label key={k} className={cx('flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-[#1F5FBF]', d.mobility === k ? 'border-teal bg-mint' : 'border-line-strong bg-white hover:bg-canvas')}>
-                      <input type="radio" name="mobility" value={k} checked={d.mobility === k} onChange={() => set({ mobility: k })} className="size-6 shrink-0 accent-teal" />
-                      <I aria-hidden className="size-6 shrink-0 text-teal" />
+                    <label key={k} className={cx('flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-[#1F5FBF]', d.mobility === k ? 'border-brand bg-tint' : 'border-line-strong bg-white hover:bg-canvas')}>
+                      <input type="radio" name="mobility" value={k} checked={d.mobility === k} onChange={() => set({ mobility: k })} className="size-6 shrink-0 accent-brand" />
+                      <I aria-hidden className="size-6 shrink-0 text-brand" />
                       <span className="font-bold">{MOBILITY[k]}</span>
                     </label>
                   )
@@ -243,7 +284,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 <p id="companions-label" className="m-0 text-[1.0625rem] font-bold">Companions</p>
                 <p id="companions-hint" className="mt-0.5 mb-2 text-[0.9375rem] text-ink-2">People riding with you, including a care attendant</p>
                 <div className="flex items-center gap-3">
-                  <button type="button" aria-label="Fewer companions" disabled={d.companions <= 0} onClick={() => set({ companions: d.companions - 1 })} className="grid size-14 place-items-center rounded-2xl border border-line-strong bg-white text-teal-dark hover:bg-mint disabled:opacity-40">
+                  <button type="button" aria-label="Fewer companions" disabled={d.companions <= 0} onClick={() => set({ companions: d.companions - 1 })} className="grid size-14 place-items-center rounded-2xl border border-line-strong bg-white text-brand-dark hover:bg-tint disabled:opacity-40">
                     <Minus aria-hidden className="size-6" />
                   </button>
                   <output
@@ -253,14 +294,14 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                   >
                     {d.companions}
                   </output>
-                  <button type="button" aria-label="More companions" disabled={d.companions >= 4} onClick={() => set({ companions: d.companions + 1 })} className="grid size-14 place-items-center rounded-2xl border border-line-strong bg-white text-teal-dark hover:bg-mint disabled:opacity-40">
+                  <button type="button" aria-label="More companions" disabled={d.companions >= 4} onClick={() => set({ companions: d.companions + 1 })} className="grid size-14 place-items-center rounded-2xl border border-line-strong bg-white text-brand-dark hover:bg-tint disabled:opacity-40">
                     <Plus aria-hidden className="size-6" />
                   </button>
                 </div>
                 {errors.companions && <p className="mt-2 font-bold text-red-ink">{errors.companions}</p>}
               </div>
-              <label className="flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl border border-line-strong px-4 py-3 has-[:checked]:border-teal has-[:checked]:bg-mint">
-                <input type="checkbox" checked={d.serviceAnimal} onChange={(e) => set({ serviceAnimal: e.target.checked })} className="size-6 shrink-0 accent-teal" />
+              <label className="flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl border border-line-strong px-4 py-3 has-[:checked]:border-brand has-[:checked]:bg-tint">
+                <input type="checkbox" checked={d.serviceAnimal} onChange={(e) => set({ serviceAnimal: e.target.checked })} className="size-6 shrink-0 accent-brand" />
                 <span className="font-bold">Traveling with a service animal</span>
               </label>
             </div>
@@ -305,15 +346,16 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
               <Row k={d.timeMode === 'arrive' ? 'Arrive by' : 'Pick up at'} v={formatTime(d.time)} />
               {d.appointment && <Row k="Appointment" v={formatTime(d.appointment)} />}
             </dl>
+            {showLate && <LateNote t={d} soonest={soonest} className="mt-3" />}
             <ReviewHead title="Travel needs" editLabel="Edit travel needs" onEdit={() => navigate('plan/2')} divider />
             <NeedsList d={d} />
           </Card>
           <RouteDisclosure
-            origin={d.origin} dest={d.dest} route={d.route} status={routeStatus} onCalculate={calcRoute}
+            origin={d.origin} dest={d.dest} route={d.route} status={routeStatus} onCalculate={() => calcRoute()}
             onRouteUpdate={(r) => update((x) => (x.draft && x.draft.route?.key === r.key && pairKey(x.draft.origin, x.draft.dest) === r.key ? { ...x, draft: { ...x.draft, route: r } } : x))}
           />
           <SharingInfo />
-          <Button block onClick={save} busy={saving} disabled={saving} icon={<Check aria-hidden className="size-5" />}>{d.editing ? 'Save changes' : 'Confirm booking'}</Button>
+          <Button block onClick={save} busy={saving || checkingPickup} disabled={saving || checkingPickup} icon={<Check aria-hidden className="size-5" />}>{d.editing ? 'Save changes' : 'Confirm booking'}</Button>
         </div>
       )}
     </div>
@@ -342,7 +384,7 @@ export function Stops({ d }: { d: { originText: string; origin: Place | null; de
   const one = (label: string, text: string, p: Place | null, start: boolean) => (
     <li className="relative flex gap-3 pb-1">
       <span aria-hidden className="mt-1.5 flex w-5 shrink-0 justify-center">
-        {start ? <span className="size-4 rounded-full border-[3px] border-ink bg-white" /> : <span className="size-4 rounded-full bg-teal ring-4 ring-mint-2" />}
+        {start ? <span className="size-4 rounded-full border-[3px] border-ink bg-white" /> : <span className="size-4 rounded-full bg-brand ring-4 ring-tint-2" />}
       </span>
       <div className="min-w-0">
         <p className="m-0 text-[0.9375rem] font-semibold text-ink-2">{label}</p>
@@ -384,13 +426,13 @@ function SavePlaceInline({ text, place }: { text: string; place: Place }) {
   if (existing) {
     return (
       <p className="m-0 -mt-2 flex items-center gap-1.5 text-[0.9375rem] font-semibold text-ink-2">
-        <Star aria-hidden className="size-4 fill-teal text-teal" /> Saved as “{existing.nickname}”
+        <Star aria-hidden className="size-4 fill-brand text-brand" /> Saved as “{existing.nickname}”
       </p>
     )
   }
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="-mt-2 inline-flex min-h-12 items-center gap-1.5 rounded-xl px-2 text-[1rem] font-bold text-teal-dark hover:bg-mint">
+      <button type="button" onClick={() => setOpen(true)} className="-mt-2 inline-flex min-h-12 items-center gap-1.5 rounded-xl px-2 text-[1rem] font-bold text-brand-dark hover:bg-tint">
         <Star aria-hidden className="size-4" /> Save this place
       </button>
     )
@@ -404,7 +446,7 @@ function SavePlaceInline({ text, place }: { text: string; place: Place }) {
     announce(`Saved ${n}`)
   }
   return (
-    <div className="-mt-1 rounded-2xl bg-mint p-4">
+    <div className="-mt-1 rounded-2xl bg-tint p-4">
       <Field id={id} label="Name for this place" hint="For example: Home, Clinic, Senior center" error={err}>
         <div className="flex flex-wrap gap-2">
           <input
@@ -427,7 +469,7 @@ function UsualNeedsCard({ d }: { d: Draft }) {
   const saved = s.prefs.usualNeeds
   const matches = !!saved && sameTravelNeeds(d, saved)
   return (
-    <section aria-labelledby="usual-h" className="rounded-2xl bg-mint p-4 sm:p-5">
+    <section aria-labelledby="usual-h" className="rounded-2xl bg-tint p-4 sm:p-5">
       <h2 id="usual-h" className="m-0 text-[1.125rem] font-bold">Usual travel needs</h2>
       <p className="mt-1 mb-3 text-[1rem] leading-snug text-ink-2" aria-live="polite">
         {matches

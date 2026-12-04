@@ -3,20 +3,23 @@
 
 @theme {
   --font-sans: 'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --color-canvas: #F6F7F5;
-  --color-ink: #142C43;
-  --color-ink-2: #4B5D6E;
-  --color-line: #DDE3E0;
-  --color-line-strong: #B9C5C1;
-  --color-teal: #087E79;
-  --color-teal-dark: #066560;
-  --color-mint: #EAF4F1;
-  --color-mint-2: #D7ECE6;
+  /* MTA-inspired palette: signage black and white, MTA blue for actions, subway-bullet yellow for shared stops.
+     Every text pairing here meets WCAG AA (most AAA) at body sizes. */
+  --color-canvas: #F2F3F5;
+  --color-ink: #121417;
+  --color-ink-2: #50565E;
+  --color-line: #DADDE2;
+  --color-line-strong: #B3B9C1;
+  --color-brand: #0039A6;
+  --color-brand-dark: #00297A;
+  --color-tint: #E9EFFA;
+  --color-tint-2: #CCD9F2;
+  --color-signal: #FCCC0A;
   --color-amber-ink: #6A4300;
   --color-amber-soft: #FDF3DE;
   --color-red-ink: #B42318;
   --color-red-soft: #FDEDEB;
-  --shadow-card: 0 1px 2px rgb(20 44 67 / 0.05), 0 4px 16px -8px rgb(20 44 67 / 0.12);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 16px -8px rgb(0 0 0 / 0.14);
 }
 
 @layer base {
@@ -66,11 +69,11 @@
 .maplibregl-ctrl-attrib { font-size: 12px; line-height: 1.35; }
 .maplibregl-popup-content { font-size: 0.9375rem; line-height: 1.35; padding: 10px 28px 10px 12px; }
 .maplibregl-ctrl-group button { width: 40px; height: 40px; }
-.rp-pin { display: inline-flex; align-items: center; white-space: nowrap; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 0.875rem; line-height: 1.2; color: #fff; box-shadow: 0 2px 6px rgb(20 44 67 / 0.3); border: 2px solid #fff; cursor: pointer; }
-.rp-pin-start { background: #142C43; }
-.rp-pin-end { background: #087E79; }
-.rp-stop-dot { width: 10px; height: 10px; border-radius: 999px; background: #F4B544; border: 2px solid #142C43; box-shadow: 0 0 0 1.5px #fff; pointer-events: none; }
+.rp-pin { display: inline-flex; align-items: center; white-space: nowrap; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 0.875rem; line-height: 1.2; color: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.3); border: 2px solid #fff; cursor: pointer; }
+.rp-pin-start { background: #121417; }
+.rp-pin-end { background: #0039A6; }
+.rp-stop-dot { width: 10px; height: 10px; border-radius: 999px; background: #FCCC0A; border: 2px solid #121417; box-shadow: 0 0 0 1.5px #fff; pointer-events: none; }
 .rp-stop-wrap { position: relative; width: 28px; height: 28px; }
-.rp-leader { position: absolute; left: 50%; top: 50%; height: 2px; margin-top: -1px; background: #142C43; transform-origin: 0 50%; pointer-events: none; display: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); }
-.rp-stop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; background: #F4B544; color: #142C43; font-weight: 800; font-size: 14px; line-height: 1; border: 2px solid #fff; box-shadow: 0 2px 6px rgb(20 44 67 / 0.35); cursor: pointer; }
-.rp-stop-wrap.is-selected .rp-stop { transform: scale(1.15); box-shadow: 0 0 0 3px #142C43, 0 2px 8px rgb(20 44 67 / 0.4); }
+.rp-leader { position: absolute; left: 50%; top: 50%; height: 2px; margin-top: -1px; background: #121417; transform-origin: 0 50%; pointer-events: none; display: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); }
+.rp-stop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; background: #FCCC0A; color: #121417; font-weight: 800; font-size: 14px; line-height: 1; border: 2px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); cursor: pointer; }
+.rp-stop-wrap.is-selected .rp-stop { transform: scale(1.15); box-shadow: 0 0 0 3px #121417, 0 2px 8px rgb(0 0 0 / 0.4); }
