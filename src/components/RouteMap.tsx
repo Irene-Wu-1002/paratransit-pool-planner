@@ -4,7 +4,6 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Loader2, MapPinOff, RotateCw } from 'lucide-react'
 import type { Place, RouteEstimate } from '../lib/types'
-import type { SharedStop } from '../lib/sharedStops'
 import { minutes, miles } from '../lib/routing'
 import { Button, cx } from './ui'
 
@@ -14,6 +13,9 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 const LOAD_TIMEOUT_MS = 20000
 // Extra room on the right for zoom buttons and at the bottom for the attribution line.
 const PADDING = { top: 40, right: 64, bottom: 56, left: 40 }
+
+/** Another rider's stop. `detail` gives the time and area, never an address. */
+export interface MapStop { n: number; lat: number; lon: number; title: string; detail: string }
 
 type MapStatus = 'loading' | 'ready' | 'error'
 
@@ -44,10 +46,10 @@ function pinElement(kind: 'start' | 'end', p: Place) {
  * The map stays hidden until the style and tiles have loaded; any failure shows "Map unavailable" with a manual Retry.
  */
 /**
- * Estimated shared stop: a small anchor dot fixed at the TRUE coordinate, plus a numbered callout that layout may
+ * Another rider's stop: a small anchor dot fixed at the TRUE coordinate, plus a numbered callout that layout may
  * offset in screen pixels (joined to the dot by a thin leader line). Text is set via textContent.
  */
-function stopElements(s: SharedStop) {
+function stopElements(s: MapStop) {
   const dot = document.createElement('div')
   dot.className = 'rp-stop-dot'
   dot.setAttribute('aria-hidden', 'true')
@@ -60,13 +62,13 @@ function stopElements(s: SharedStop) {
   btn.type = 'button'
   btn.className = 'rp-stop'
   btn.textContent = String(s.n)
-  btn.setAttribute('aria-label', `Shared stop ${s.n}, on ${s.street}`)
+  btn.setAttribute('aria-label', `Stop ${s.n}: ${s.title}, ${s.detail}`)
   wrap.append(leader, btn)
   const pop = document.createElement('div')
   const strong = document.createElement('strong')
-  strong.textContent = `Shared stop ${s.n}`
+  strong.textContent = s.title
   const street = document.createElement('div')
-  street.textContent = `On ${s.street}`
+  street.textContent = s.detail
   pop.append(strong, street)
   return { dot, wrap, btn, leader, pop }
 }
@@ -131,7 +133,7 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
   origin: Place
   dest: Place
   route: RouteEstimate
-  stops?: SharedStop[]
+  stops?: MapStop[]
   selected?: number | null
   onSelect?: (i: number) => void
 }) {
@@ -241,7 +243,7 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
     return () => { done = true; cleanup() }
   }, [origin.lat, origin.lon, dest.lat, dest.lon, route.key, attempt])
 
-  // Estimated shared-stop markers: replaced whenever the stop set changes, removed on unmount or map failure.
+  // Other riders' stop markers: replaced whenever the stop set changes, removed on unmount or map failure.
   useEffect(() => {
     const m = mapRef.current
     if (status !== 'ready' || !m) return
@@ -283,7 +285,10 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
     })
   }, [selected, status, stopsSig])
 
-  const desc = `Map showing the driving route from ${origin.name ?? origin.label} to ${dest.name ?? dest.label}. Estimated drive ${minutes(route.durationS)} minutes, ${miles(route.distanceM)} miles.${stops.length ? ` ${stops.length} estimated shared stop${stops.length > 1 ? 's' : ''} marked along the route.` : ''}`
+  const places = `from ${origin.name ?? origin.label} to ${dest.name ?? dest.label}`
+  const desc = stops.length
+    ? `Map of the shared van's route. Your ride goes ${places}. ${stops.length} stops for other riders are marked.`
+    : `Map showing the driving route ${places}. Estimated drive ${minutes(route.durationS)} minutes, ${miles(route.distanceM)} miles.`
   return (
     <figure className="m-0">
       <div className="relative h-60 w-full overflow-hidden rounded-2xl border border-line bg-canvas sm:h-72">

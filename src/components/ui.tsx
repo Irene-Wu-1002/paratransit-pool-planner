@@ -94,8 +94,9 @@ export function SharingPoints() {
   return (
     <ul className="m-0 list-disc space-y-2 pl-5 marker:text-brand">
       <li>Paratransit rides may be shared with other riders going in a similar direction. Their personal details are kept private.</li>
-      <li>Your pickup window appears in Ride status as soon as your booking is confirmed. Shared stops on the map are estimates; your transport provider sets the actual stops and their order.</li>
-      <li>Shared rides may add about 20 minutes to your trip, including detours, pickups and drop-offs. Allow extra time before appointments; actual travel time may vary.</li>
+      <li>Before you confirm, the app checks which riders fit your trip. A match must get everyone there on time, fit in the van, and save more driving than it adds to your trip.</li>
+      <li>Other riders add no more than 20 minutes to your trip. If nobody fits, you ride alone.</li>
+      <li>Traffic may change your times.</li>
     </ul>
   )
 }
@@ -139,7 +140,7 @@ export function Disclosure({ title, summary, icon, level = 2, defaultOpen = fals
   )
 }
 
-/** Explains shared rides without promising stop order, rider counts or exact extra time. */
+/** Explains the matching rules in pool.ts. */
 export function SharingInfo({ defaultOpen = false }: { defaultOpen?: boolean }) {
   return (
     <Disclosure tone="tint" level={3} defaultOpen={defaultOpen} title="How shared rides work" icon={<Users className="size-5" />}>

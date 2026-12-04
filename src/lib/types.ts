@@ -21,19 +21,42 @@ export interface RouteEstimate {
   /** [lat, lon] pairs taken from the routing response geometry. */
   coords: [number, number][]
   fetchedAt: number
-  /**
-   * OSRM step metadata (optional; older saved routes lack it and are enriched once).
-   * Every step keeps its length so offsets stay in travel order; only eligible local-street steps keep geometry.
-   */
-  steps?: RouteStepLite[]
 }
 
-export interface RouteStepLite {
-  name: string
-  lenM: number
-  eligible: boolean
-  /** [lat, lon] step geometry from OSRM; empty when the step is not eligible for a shared stop. */
-  coords: [number, number][]
+export interface PoolStop {
+  /** The person booking, or another rider's letter. Other riders are never named. */
+  who: string
+  /** Which sample ride this stop belongs to; missing for the person booking. */
+  ride?: string
+  kind: 'pickup' | 'dropoff'
+  area: string
+  lat: number
+  lon: number
+  /** Minutes from the trip's chosen time. A pickup is when the van arrives; a drop-off is when the rider is off. */
+  at: number
+}
+
+/** Result of matching one ride with other riders. Minutes add up exactly. */
+export interface PoolPlan {
+  /** The trip details it was matched for; a changed trip needs a new match. */
+  key: string
+  status: 'matched' | 'solo'
+  /** Every stop in order; empty when riding alone. */
+  stops: PoolStop[]
+  directMin: number
+  /** Getting on and off. */
+  boardingMin: number
+  /** Pickup to drop-off: directMin + boardingMin + extraMin. */
+  rideMin: number
+  /** Added by the other riders. */
+  extraMin: number
+  /** Other riders in the van. */
+  riders: number
+  /** Van driving for this shared trip, and for the same riders in separate vans. */
+  driveMin: number
+  separateMin: number
+  /** Sample riders checked, by outcome. */
+  checked: { total: number; matched: number; fits: number; time: number; space: number; detour: number }
 }
 
 export type Mobility = 'none' | 'walker' | 'wheelchair'
@@ -65,6 +88,8 @@ export interface TripFields {
   serviceAnimal: boolean
   notes: string
   route: RouteEstimate | null
+  /** Shared-ride match. Missing on rides booked before matching, or when it could not be loaded. */
+  pool?: PoolPlan | null
 }
 
 export interface Draft extends TripFields {

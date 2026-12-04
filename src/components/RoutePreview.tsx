@@ -1,184 +1,217 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useState, lazy, Suspense, type ReactNode } from 'react'
 import { Loader2, RotateCw, Route as RouteIcon, MapPinOff } from 'lucide-react'
-import type { Place, RouteEstimate } from '../lib/types'
-import { enrichRoute, miles, pairKey } from '../lib/routing'
-import { journeyBreakdown, pickSharedStops, type SharedStop } from '../lib/sharedStops'
-import { lazy, Suspense } from 'react'
+import type { Place, PoolPlan, RouteEstimate, TripFields } from '../lib/types'
+import { fetchRouteThrough, miles, pairKey } from '../lib/routing'
+import { currentPool, MAX_EXTRA_MIN } from '../lib/pool'
+import { journeyBreakdown, timeAt } from '../lib/pickup'
+import type { MatchState } from '../lib/usePool'
+import type { MapStop } from './RouteMap'
 import { Button, Disclosure, cx } from './ui'
 
 const RouteMap = lazy(() => import('./RouteMap'))
 
 export type RouteStatus = 'idle' | 'loading' | 'error'
-type StopsState = 'idle' | 'loading' | 'error'
 
-// Routes whose step lookup failed this session: no automatic repeat until the rider taps Try again.
-const failedEnrich = new Set<string>()
-
-/** Estimated shared stops for a route; adds step data to older saved routes with one de-duplicated request. */
-function useSharedStops(route: RouteEstimate | null, onRouteUpdate?: (r: RouteEstimate) => void) {
-  const [state, setState] = useState<StopsState>('idle')
-  const [attempt, setAttempt] = useState(0)
-  const cb = useRef(onRouteUpdate)
-  cb.current = onRouteUpdate
-  const key = route?.key
-  const hasSteps = !!route?.steps
-  useEffect(() => {
-    if (!route || route.steps) { setState('idle'); return }
-    if (attempt === 0 && failedEnrich.has(route.key)) { setState('error'); return }
-    let live = true
-    setState('loading')
-    enrichRoute(route)
-      .then((r) => { if (!live) return; failedEnrich.delete(r.key); cb.current?.(r); setState('idle') })
-      .catch(() => { if (!live) return; failedEnrich.add(route.key); setState('error') })
-    return () => { live = false } // ignore responses for a route that has since changed
-  }, [key, hasSteps, attempt])
-  const stops = useMemo(() => (route?.steps ? pickSharedStops(route) : []), [key, route?.steps])
-  return { stops, state: hasSteps ? 'idle' : state, retry: () => { if (key) failedEnrich.delete(key); setAttempt((n) => n + 1) } }
-}
-
-export default function RoutePreview({ origin, dest, route, status, onCalculate, onRouteUpdate }: {
-  origin: Place | null
-  dest: Place | null
-  route: RouteEstimate | null
+interface Props {
+  t: TripFields
   status: RouteStatus
   onCalculate: () => void
-  /** Persists step data added to an older route. Callers must ignore it if their route key has changed. */
-  onRouteUpdate?: (r: RouteEstimate) => void
-}) {
-  const key = pairKey(origin, dest)
-  const valid = route && key && route.key === key ? route : null
-  const { stops, state, retry } = useSharedStops(valid, onRouteUpdate)
-  const [selected, setSelected] = useState<number | null>(null)
-  useEffect(() => setSelected(null), [valid?.key, stops.length])
+  match: MatchState
+  onMatch: () => void
+}
 
-  if (!key) {
+const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
+
+/** One line for a match, used wherever the rider sees their ride. */
+export function matchSummary(p: PoolPlan) {
+  return p.status === 'matched'
+    ? `About ${p.rideMin} min, shared with ${count(p.riders, 'rider')}`
+    : `About ${p.rideMin} min, riding alone`
+}
+
+const directRoute = (t: TripFields) => (t.route && t.route.key === pairKey(t.origin, t.dest) ? t.route : null)
+
+export default function RoutePreview({ t, status, onCalculate, match, onMatch }: Props) {
+  const { origin, dest } = t
+  const pool = currentPool(t)
+  const route = directRoute(t)
+
+  if (!pairKey(origin, dest) || !origin || !dest) {
     return (
       <div className="flex items-start gap-3 rounded-2xl bg-canvas p-4 text-[1rem] leading-snug text-ink-2">
         <MapPinOff aria-hidden className="mt-0.5 size-5 shrink-0" />
-        <p className="m-0">A map and journey estimate need located addresses for both places. You can still book this ride.</p>
+        <p className="m-0">A map and shared ride need located addresses for both places. You can still book this ride.</p>
       </div>
     )
   }
-  if (valid && origin && dest) {
-    return (
-      <div className="space-y-4">
-        <Suspense fallback={<div className="h-60 w-full rounded-2xl border border-line bg-canvas sm:h-72" />}>
-          <RouteMap origin={origin} dest={dest} route={valid} stops={stops} selected={selected} onSelect={setSelected} />
-        </Suspense>
-        <JourneyEstimate route={valid} />
-        <SharedStopsList stops={stops} state={state} selected={selected} onSelect={setSelected} onRetry={retry} />
-        <p className="m-0 text-[1rem] leading-snug text-ink-2">
-          Shared stops shown here are estimates. Your transport provider sets the actual stops and their order. Traffic may add time.
-        </p>
-        <RouteCredit />
-      </div>
-    )
-  }
-  if (status === 'loading') {
-    return (
-      <div role="status" className="flex min-h-24 items-center gap-3 rounded-2xl bg-canvas p-4 text-[1.0625rem] text-ink-2">
-        <Loader2 aria-hidden className="spin size-6 text-brand" /> Calculating journey estimate…
-      </div>
-    )
-  }
-  if (status === 'error') {
-    return (
-      <div role="alert" className="rounded-2xl border border-[#EBCB8B] bg-amber-soft p-4">
-        <p className="m-0 font-bold text-amber-ink">The journey estimate couldn't be loaded.</p>
-        <p className="mt-1 mb-3 text-[1rem] leading-snug text-amber-ink">Check your connection and try again, or continue without it.</p>
-        <Button kind="secondary" onClick={onCalculate} icon={<RotateCw aria-hidden className="size-5" />}>Try again</Button>
-      </div>
-    )
-  }
+  if (pool?.status === 'matched') return <SharedRide t={t} pool={pool} origin={origin} dest={dest} />
   return (
-    <div className="rounded-2xl bg-canvas p-4">
-      <p className="m-0 mb-3 text-[1rem] leading-snug text-ink-2">See the route on a map with an estimated journey time.</p>
-      <Button kind="secondary" onClick={onCalculate} icon={<RouteIcon aria-hidden className="size-5" />}>Show journey estimate</Button>
+    <div className="flex flex-col gap-4">
+      {match === 'loading' && <Busy>Finding riders going your way…</Busy>}
+      {match === 'error' && (
+        <Problem title="Riders couldn't be matched." retry={onMatch}>You can still book. We allow {MAX_EXTRA_MIN} extra minutes in case your ride is shared.</Problem>
+      )}
+      {route ? (
+        <>
+          <MapBox><RouteMap origin={origin} dest={dest} route={route} /></MapBox>
+          {pool ? <Alone pool={pool} /> : match !== 'loading' && <Allowance route={route} />}
+          <RouteCredit />
+        </>
+      ) : status === 'loading' ? <Busy>Calculating journey estimate…</Busy>
+        : status === 'error' ? <Problem title="The journey estimate couldn't be loaded." retry={onCalculate}>Check your connection and try again, or continue without it.</Problem>
+        : (
+          <div className="rounded-2xl bg-canvas p-4">
+            <p className="m-0 mb-3 text-[1rem] leading-snug text-ink-2">See the route on a map with an estimated journey time.</p>
+            <Button kind="secondary" onClick={onCalculate} icon={<RouteIcon aria-hidden className="size-5" />}>Show journey estimate</Button>
+          </div>
+        )}
     </div>
   )
 }
 
-type PreviewProps = Parameters<typeof RoutePreview>[0]
-
 /** The map, stops and credits behind one Show control; the journey time stays visible in its title so nothing essential is hidden. */
-export function RouteDisclosure(props: PreviewProps) {
-  const key = pairKey(props.origin, props.dest)
-  const valid = props.route && key && props.route.key === key ? props.route : null
-  const summary = !key
+export function RouteDisclosure(props: Props) {
+  const { t, status, match } = props
+  const pool = currentPool(t)
+  const route = directRoute(t)
+  const summary = !pairKey(t.origin, t.dest)
     ? 'Not available for these addresses'
-    : valid
-      ? `About ${journeyBreakdown(valid.durationS).totalMin} min, including shared stops`
-      : props.status === 'loading'
-        ? 'Calculating…'
-        : props.status === 'error'
-          ? "Couldn't load. Open to try again."
-          : undefined
+    : pool
+      ? matchSummary(pool)
+      : match === 'loading'
+        ? 'Finding riders going your way…'
+        : route
+          ? `About ${journeyBreakdown(route.durationS).totalMin} min, including time for sharing`
+          : status === 'loading'
+            ? 'Calculating…'
+            : status === 'error'
+              ? "Couldn't load. Open to try again."
+              : undefined
   return (
-    <Disclosure title="Route map and journey time" summary={summary}>
+    <Disclosure title="Shared ride and route map" summary={summary}>
       <RoutePreview {...props} />
     </Disclosure>
   )
 }
 
-function JourneyEstimate({ route }: { route: RouteEstimate }) {
-  const j = journeyBreakdown(route.durationS)
+/** A matched ride: the van's real route through every stop, and the time it takes. */
+function SharedRide({ t, pool, origin, dest }: { t: TripFields; pool: PoolPlan; origin: Place; dest: Place }) {
+  const [route, setRoute] = useState<RouteEstimate | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [selected, setSelected] = useState<number | null>(null)
+  useEffect(() => {
+    let live = true
+    setRoute(null)
+    setFailed(false)
+    setSelected(null)
+    fetchRouteThrough(pool.stops.map((s) => [s.lon, s.lat])).then((r) => { if (live) setRoute(r) }, () => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [pool.key, attempt])
+
+  const rows = pool.stops.map((s) => {
+    const mine = s.who === 'you'
+    const on = s.kind === 'pickup'
+    return {
+      mine, on, time: timeAt(t, s.at), area: s.area, lat: s.lat, lon: s.lon,
+      title: mine ? (on ? 'You get on' : 'You get off') : `Rider ${s.who} gets ${on ? 'on' : 'off'}`,
+    }
+  })
+  // Your own stops are the Start and End pins, so only the other riders' stops are numbered.
+  const stops: MapStop[] = rows.filter((r) => !r.mine).map((r, i) => ({ n: i + 1, lat: r.lat, lon: r.lon, title: r.title, detail: `${r.time}, near ${r.area}` }))
+  let n = -1
   return (
-    <div>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="m-0 text-[1rem] font-bold text-ink-2">Estimated journey</p>
-        <p className="m-0 text-[1.5rem] leading-tight font-extrabold text-ink">
-          About {j.totalMin} min <span className="font-semibold text-ink-2">·</span> {miles(route.distanceM)} mi
-        </p>
-      </div>
-      <p className="mt-1 mb-0 text-[1rem] leading-snug text-ink-2">
-        {j.drivingMin} min direct driving + about {j.stopMin} min for shared detours, pickups and drop-offs
-      </p>
-      <p className="mt-1 mb-0 text-[0.9375rem] leading-snug text-ink-2">The extra time is for the whole trip. Actual travel time and distance may vary.</p>
+    <div className="flex flex-col gap-4">
+      {route
+        ? <MapBox><RouteMap origin={origin} dest={dest} route={route} stops={stops} selected={selected} onSelect={setSelected} /></MapBox>
+        : failed
+          ? <Problem title="The van's route couldn't be drawn." retry={() => setAttempt((x) => x + 1)}>Your stops and times are still shown below.</Problem>
+          : <Busy>Drawing the van's route…</Busy>}
+      <Time min={pool.rideMin} with={`shared with ${count(pool.riders, 'rider')}`}>
+        {pool.directMin} min driving + {pool.boardingMin} min getting on and off + {Math.max(0, pool.extraMin)} min for other riders
+      </Time>
+      <section aria-labelledby="van-stops-h" className="rounded-2xl border border-line bg-canvas/60 p-4">
+        <h3 id="van-stops-h" className="m-0 mb-2 text-[1.0625rem] font-bold">Your van's stops</h3>
+        <ol className="m-0 list-none space-y-2 p-0">
+          {rows.map((r) => {
+            const i = r.mine ? -1 : ++n
+            const text = (
+              <span className="min-w-0 flex-1">
+                <span className="block font-bold">{r.title}</span>
+                <span className="block text-[0.9375rem] leading-snug break-words text-ink-2">{r.mine ? r.area : `Near ${r.area}`}</span>
+              </span>
+            )
+            const time = <span className="shrink-0 font-bold tabular-nums">{r.time}</span>
+            return (
+              <li key={r.title}>
+                {r.mine ? (
+                  <div className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-tint-2 bg-tint px-3 py-2">
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center"><span className={cx('size-4 rounded-full', r.on ? 'border-[3px] border-ink bg-white' : 'bg-brand ring-4 ring-tint-2')} /></span>
+                    {text}{time}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-pressed={selected === i}
+                    onClick={() => setSelected(i)}
+                    className={cx('flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left', selected === i ? 'border-[#C98A12] bg-amber-soft' : 'border-line bg-white hover:bg-tint/50')}
+                  >
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-white bg-signal font-extrabold text-ink shadow-sm">{i + 1}</span>
+                    {text}{time}
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      </section>
+      <RouteCredit />
     </div>
   )
 }
 
-function SharedStopsList({ stops, state, selected, onSelect, onRetry }: {
-  stops: SharedStop[]
-  state: StopsState
-  selected: number | null
-  onSelect: (i: number) => void
-  onRetry: () => void
-}) {
+function Alone({ pool }: { pool: PoolPlan }) {
+  return <Time min={pool.rideMin} with="riding alone">{pool.directMin} min driving + {pool.boardingMin} min getting on and off</Time>
+}
+
+/** A ride without a match, such as one booked while offline. */
+function Allowance({ route }: { route: RouteEstimate }) {
+  const j = journeyBreakdown(route.durationS)
   return (
-    <section aria-labelledby="shared-stops-h" className="rounded-2xl border border-line bg-canvas/60 p-4">
-      <h3 id="shared-stops-h" className="m-0 mb-2 text-[1.0625rem] font-bold">Estimated shared stops</h3>
-      {state === 'loading' && (
-        <p role="status" className="m-0 flex items-center gap-2 text-[1rem] text-ink-2"><Loader2 aria-hidden className="spin size-5 text-brand" /> Finding estimated shared stops…</p>
-      )}
-      {state === 'error' && (
-        <div role="alert">
-          <p className="mt-0 mb-2 text-[1rem] leading-snug text-ink-2">Shared stop estimates couldn't be loaded. Your journey estimate is still shown.</p>
-          <Button kind="secondary" className="min-h-12" onClick={onRetry} icon={<RotateCw aria-hidden className="size-5" />}>Try again</Button>
-        </div>
-      )}
-      {state === 'idle' && stops.length === 0 && <p className="m-0 text-[1rem] text-ink-2">None estimated for this route.</p>}
-      {state === 'idle' && stops.length > 0 && (
-        <ol className="m-0 list-none space-y-2 p-0">
-          {stops.map((s, i) => (
-            <li key={s.n}>
-              <button
-                type="button"
-                aria-pressed={selected === i}
-                onClick={() => onSelect(i)}
-                className={cx('flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left', selected === i ? 'border-[#C98A12] bg-amber-soft' : 'border-line bg-white hover:bg-tint/50')}
-              >
-                <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-white bg-signal font-extrabold text-ink shadow-sm">{s.n}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-bold">Shared stop {s.n}</span>
-                  <span className="block text-[0.9375rem] leading-snug break-words text-ink-2">On {s.street} · about {miles(s.atM)} mi into the trip</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
+    <Time min={j.totalMin} with={`${miles(route.distanceM)} mi`}>
+      {j.drivingMin} min driving + {j.stopMin} min in case you share the ride
+    </Time>
+  )
+}
+
+function Time({ min, with: extra, children }: { min: number; with: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="m-0 text-[1.5rem] leading-tight font-extrabold text-ink">About {min} min <span className="font-semibold text-ink-2">· {extra}</span></p>
+      <p className="mt-1 mb-0 text-[1rem] leading-snug text-ink-2">{children}</p>
+    </div>
+  )
+}
+
+const MapBox = ({ children }: { children: ReactNode }) => (
+  <Suspense fallback={<div className="h-60 w-full rounded-2xl border border-line bg-canvas sm:h-72" />}>{children}</Suspense>
+)
+
+function Busy({ children }: { children: ReactNode }) {
+  return (
+    <div role="status" className="flex min-h-24 items-center gap-3 rounded-2xl bg-canvas p-4 text-[1.0625rem] text-ink-2">
+      <Loader2 aria-hidden className="spin size-6 text-brand" /> {children}
+    </div>
+  )
+}
+
+function Problem({ title, retry, children }: { title: string; retry: () => void; children: ReactNode }) {
+  return (
+    <div role="alert" className="rounded-2xl border border-[#EBCB8B] bg-amber-soft p-4">
+      <p className="m-0 font-bold text-amber-ink">{title}</p>
+      <p className="mt-1 mb-3 text-[1rem] leading-snug text-amber-ink">{children}</p>
+      <Button kind="secondary" onClick={retry} icon={<RotateCw aria-hidden className="size-5" />}>Try again</Button>
+    </div>
   )
 }
 

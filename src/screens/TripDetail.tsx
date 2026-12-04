@@ -1,23 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Pencil, Trash2, Repeat, Info, CheckCircle2, Users } from 'lucide-react'
-import { useStore, navigate, goBack } from '../lib/store'
+import { useStore, navigate, goBack, SAMPLE_TRIP_ID } from '../lib/store'
 import { formatDate, formatTime, isPastTrip, NY_TZ } from '../lib/time'
 import { fetchRoute, pairKey } from '../lib/routing'
 import { PICKUP_WINDOW_MIN, pickupPlan, timeAt } from '../lib/pickup'
+import { currentPool } from '../lib/pool'
+import { usePool, type MatchState } from '../lib/usePool'
 import LateNote from '../components/LateNote'
-import RoutePreview, { RouteDisclosure, type RouteStatus } from '../components/RoutePreview'
+import RoutePreview, { RouteDisclosure, matchSummary, type RouteStatus } from '../components/RoutePreview'
 import CancelRide, { canCancel } from '../components/CancelRide'
 import { Button, Card, ConfirmDialog, SharingPoints, StatusPill } from '../components/ui'
 import { NeedsList, Row, Stops } from './Planner'
 import { placeTitle, upcomingTrips } from './Home'
 import type { Trip } from '../lib/types'
 
+/** Only the sample ride is matched here. Every other booked ride keeps the pickup it was booked with. */
+function useSampleMatch(t: Trip | undefined) {
+  const { patchTrip } = useStore()
+  const open = t?.id === SAMPLE_TRIP_ID && !currentPool(t) && !isPastTrip(t.date, t.time) ? t : null
+  const { pool, state, retry } = usePool(open)
+  useEffect(() => { if (open && pool) patchTrip(open.id, { pool }) }, [open?.id, pool])
+  const match: MatchState = t && currentPool(t) ? 'ready' : open ? state : 'idle'
+  return { match, retry }
+}
+
 export default function TripDetail({ id }: { id: string }) {
-  const { s, editTrip, removeTrip, patchTrip, startDraft, announce, update } = useStore()
+  const { s, editTrip, removeTrip, patchTrip, startDraft, announce } = useStore()
   const t = s.trips.find((x) => x.id === id)
   const [confirm, setConfirm] = useState(false)
   const [rs, setRs] = useState<RouteStatus>('idle')
   const h = useRef<HTMLHeadingElement>(null)
+  const { match, retry } = useSampleMatch(t)
 
   useEffect(() => {
     let active = true
@@ -86,9 +99,7 @@ export default function TripDetail({ id }: { id: string }) {
           </dl>
           <div className="mt-5 border-t border-line pt-4"><NeedsList d={t} /></div>
         </Card>
-        <RouteDisclosure origin={t.origin} dest={t.dest} route={t.route && t.route.key === pairKey(t.origin, t.dest) ? t.route : null} status={rs} onCalculate={calc}
-          onRouteUpdate={(r) => update((x) => ({ ...x, trips: x.trips.map((y) => (y.id === t.id && y.route?.key === r.key && pairKey(y.origin, y.dest) === r.key ? { ...y, route: r } : y)) }))}
-        />
+        <RouteDisclosure t={t} status={rs} onCalculate={calc} match={match} onMatch={retry} />
         <p className="m-0 flex items-start gap-2 text-[0.9375rem] text-ink-2">
           <Info aria-hidden className="mt-0.5 size-4 shrink-0" /> Last updated {new Date(t.updatedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: NY_TZ, timeZoneName: 'short' })}
         </p>
@@ -111,18 +122,21 @@ export default function TripDetail({ id }: { id: string }) {
 
 export function BookingStatus({t}: {t: Trip}) {
   const { pickup, arrival } = pickupPlan(t, t.booking?.soonestPickup)
+  const pool = currentPool(t)
   return <section aria-label="Booking status" className="rounded-2xl border border-tint-2 bg-tint p-5 sm:p-6">
     <div className="flex items-center gap-3"><CheckCircle2 aria-hidden className="size-8 shrink-0 text-brand" /><div><p className="m-0 text-[1.375rem] font-extrabold text-brand-dark">{t.booking?.status === 'updated' ? 'Booking updated' : 'Ride confirmed'}</p><p className="m-0 text-[0.9375rem] text-ink-2">Booking {t.booking?.reference}</p></div></div>
     <div className="mt-5 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-white p-4"><p className="m-0 text-[0.9375rem] font-semibold text-ink-2">Pickup window</p><p className="mt-1 mb-0 text-[1.25rem] font-extrabold">{timeAt(t,pickup)} – {timeAt(t,pickup+PICKUP_WINDOW_MIN)}</p></div><div className="rounded-2xl bg-white p-4"><p className="m-0 text-[0.9375rem] font-semibold text-ink-2">Estimated arrival</p><p className="mt-1 mb-0 text-[1.25rem] font-extrabold">{timeAt(t,arrival-5)} – {timeAt(t,arrival)}</p></div></div>
     <LateNote t={t} soonest={t.booking?.soonestPickup} className="mt-4" />
+    {pool && <p className="mt-4 mb-0 flex items-center gap-2 text-[1rem] font-bold text-brand-dark"><Users aria-hidden className="size-5 shrink-0" /> {matchSummary(pool)}</p>}
     <p className="mt-4 mb-0 text-[1rem] font-semibold">{t.entrance ? 'Meet at: ' + t.entrance : 'Please be ready at your pickup address.'}</p>
-    <p className="mt-3 mb-0 text-[0.9375rem] text-ink-2">Driver details will appear closer to pickup. Times may change with traffic and shared stops.</p>
+    <p className="mt-3 mb-0 text-[0.9375rem] text-ink-2">Times are estimates and may change with traffic.</p>
   </section>
 }
 export function SharedRideInfo({id}: {id?: string}) {
   const {s, patchTrip} = useStore()
   const t = id ? s.trips.find(x => x.id === id) : upcomingTrips(s.trips).find(x => x.booking)
   const [rs, setRs] = useState<RouteStatus>('idle')
+  const { match, retry } = useSampleMatch(t)
   const calculate = () => {
     if(!t?.origin || !t.dest) return
     setRs('loading')
@@ -134,7 +148,7 @@ export function SharedRideInfo({id}: {id?: string}) {
     </div>
     <h1 tabIndex={-1} className="mt-0 mb-5 text-[2rem] leading-tight font-extrabold outline-none">Shared-ride information</h1>
     <Card><h2 className="mt-0 mb-3 text-[1.25rem] font-bold">What to expect</h2><div className="text-[1.0625rem] leading-relaxed"><SharingPoints /></div></Card>
-    {t && <Card className="mt-5"><h2 className="mt-0 mb-1 text-[1.25rem] font-bold">Your upcoming shared ride</h2><p className="mt-0 mb-4 text-ink-2">{formatDate(t.date)} · To {placeTitle(t,'dest')}</p><Stops d={t} /><div className="mt-4"><RoutePreview origin={t.origin} dest={t.dest} route={t.route} status={rs} onCalculate={calculate} onRouteUpdate={route => patchTrip(t.id,{route})} /></div></Card>}
+    {t && <Card className="mt-5"><h2 className="mt-0 mb-1 text-[1.25rem] font-bold">Your upcoming ride</h2><p className="mt-0 mb-4 text-ink-2">{formatDate(t.date)} · To {placeTitle(t,'dest')}</p><Stops d={t} /><div className="mt-4"><RoutePreview t={t} status={rs} onCalculate={calculate} match={match} onMatch={retry} /></div></Card>}
     {t && <Button block className="mt-6" onClick={() => navigate('trip/' + t.id)}>View ride status</Button>}
   </div>
 }

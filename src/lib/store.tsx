@@ -16,9 +16,11 @@ export function useNavigationVariant() { return useLocation().query.get('nav') =
 
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4)
 
+/** The sample ride every rider starts with. It has no match until it is first opened. */
+export const SAMPLE_TRIP_ID = 'e2-upcoming-ride'
 export function upcomingFixture(): Trip {
   const dt = new Date(nyNow().date + 'T12:00:00Z'); dt.setUTCDate(dt.getUTCDate() + 1)
-  return { ...blankDraft(), id: 'e2-upcoming-ride', date: dt.toISOString().slice(0,10),
+  return { ...blankDraft(), id: SAMPLE_TRIP_ID, date: dt.toISOString().slice(0,10),
     originText: '546 Main Street, Roosevelt Island, New York, NY',
     origin: { name: 'Roosevelt Island Senior Center', label: '546 Main Street, New York, NY 10044', lat: 40.7615, lon: -73.9497, located: true },
     destText: '525 East 68th Street, New York, NY 10065',
@@ -40,7 +42,7 @@ function load(storageKey = STORE_KEY): Store {
       prefs: { ...fresh().prefs, ...s.prefs, usualNeeds: readUsualNeeds(s.prefs?.usualNeeds) },
       places: Array.isArray(s.places) ? s.places : [],
       e2Ready: true,
-      trips: [...(Array.isArray(s.trips) ? s.trips : []), ...(!s.e2Ready && !(s.trips ?? []).some((t: Trip) => t.id === 'e2-upcoming-ride') ? [upcomingFixture()] : [])],
+      trips: [...(Array.isArray(s.trips) ? s.trips : []), ...(!s.e2Ready && !(s.trips ?? []).some((t: Trip) => t.id === SAMPLE_TRIP_ID) ? [upcomingFixture()] : [])],
     }
   } catch {
     return fresh()
@@ -94,7 +96,7 @@ const fieldsOf = (d: TripFields): TripFields => ({
   booking: d.booking, id: d.id, originText: d.originText, origin: d.origin, destText: d.destText, dest: d.dest,
   date: d.date, timeMode: d.timeMode, time: d.time, appointment: d.appointment,
   entrance: d.entrance, unit: d.unit, instructions: d.instructions,
-  mobility: d.mobility, companions: d.companions, serviceAnimal: d.serviceAnimal, notes: d.notes, route: d.route,
+  mobility: d.mobility, companions: d.companions, serviceAnimal: d.serviceAnimal, notes: d.notes, route: d.route, pool: d.pool,
 })
 
 export interface Toast { id: number; text: string; action?: { label: string; run: () => void } }
@@ -105,7 +107,7 @@ interface Api {
   setDraft: (patch: Partial<Draft> | null) => void
   startDraft: (d?: Partial<Draft>) => Draft
   editTrip: (id: string) => void
-  saveDraft: () => string | null
+  saveDraft: (patch?: Partial<Draft>) => string | null
   removeTrip: (id: string, doneText?: string) => void
   patchTrip: (id: string, patch: Partial<Trip>) => void
   setPrefs: (p: Partial<Prefs>) => void
@@ -166,9 +168,9 @@ export function StoreProvider({ children, storageKey = STORE_KEY }: { children: 
       return t ? { ...x, draft: { ...fieldsOf(t), editing: true } } : x
     }),
     // Upserts by draft id, so repeated taps can never create duplicate trips.
-    saveDraft: () => {
-      const d = ref.current.draft
-      if (!d) return null
+    saveDraft: (patch) => {
+      if (!ref.current.draft) return null
+      const d = { ...ref.current.draft, ...patch }
       const now = Date.now()
       update((x) => {
         const existing = x.trips.find((t) => t.id === d.id)

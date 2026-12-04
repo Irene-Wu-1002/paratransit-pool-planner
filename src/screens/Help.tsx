@@ -26,13 +26,13 @@ export default function Help({ from }: { from?: string | null }) {
         </Topic>
         <Topic title="After you book">
           <p>You get a booking reference and a pickup window right away. Find them in My trips, under Ride status.</p>
-          <p>Driver details appear closer to pickup. To change or cancel a ride, open it in My trips and choose Modify booking or Cancel ride.</p>
+          <p>To change or cancel a ride, open it in My trips and choose Modify booking or Cancel ride.</p>
         </Topic>
         <Topic title="Shared rides">
           <SharingPoints />
         </Topic>
         <Topic title="Journey estimates">
-          <p>Estimates use map data plus about 20 minutes for shared detours, pickups and drop-offs. They don't include live traffic.</p>
+          <p>Times come from map data, plus a few minutes for getting on and off and for other riders' stops. If riders can't be matched, we allow 20 extra minutes. Live traffic isn't included.</p>
         </Topic>
         <Topic title="Text size">
           <p>Choose Text size at the top of Home, or in Settings. Changes apply right away.</p>
@@ -44,6 +44,10 @@ export default function Help({ from }: { from?: string | null }) {
           </p>
           <p>Rides must start and end in the Access-A-Ride service area: New York City, and up to 3/4 mile past the city line into Nassau and Westchester. New Jersey isn't served.</p>
           <p><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="font-bold text-brand-dark underline underline-offset-2">© OpenStreetMap contributors</a></p>
+        </Topic>
+        {/* The one place that tells riders what isn't connected yet. Keep it while bookings reach no provider. */}
+        <Topic title="About this version">
+          <p>Rides booked here are not sent to a transport provider yet, so no van will come. Other riders are sample requests.</p>
         </Topic>
         <Topic title="Your information">
           <p>Your rides, saved places and settings are kept in this browser on this device. You can remove them anytime from Settings.</p>
