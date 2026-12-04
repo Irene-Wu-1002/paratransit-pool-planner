@@ -39,7 +39,12 @@ export interface RouteStepLite {
 export type Mobility = 'none' | 'walker' | 'wheelchair'
 export type TimeMode = 'arrive' | 'depart'
 
-export interface Booking { reference: string; status: 'confirmed' | 'updated' }
+export interface Booking {
+  reference: string
+  status: 'confirmed' | 'updated'
+  /** Soonest pickup when this pickup was booked (New York, YYYY-MM-DDTHH:mm). Older bookings have none. */
+  soonestPickup?: string
+}
 
 export interface TripFields {
   booking?: Booking

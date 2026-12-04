@@ -36,6 +36,39 @@ export const formatDateText = (iso: string) => {
   return `${m}/${d}/${y}`
 }
 
+/**
+ * Adds the slashes while a date is typed: 1202 → 12/02/, 12022026 → 12/02/2026.
+ * One-digit months and days get their zero: 1/ → 01/, and 5 → 05/ right away because phone number pads have no "/" key.
+ * Deleting never puts a slash back. Pasted ISO dates and text with letters are left alone.
+ */
+export function addDateSlashes(text: string, prev = ''): string {
+  if (prev.startsWith(text)) return text
+  if (/[^\d\s/.-]/.test(text) || /^\s*\d{4}-/.test(text)) return text
+  const size = [2, 2, 4]
+  const biggestFirstDigit = [1, 3, 9]
+  const parts = ['']
+  for (const c of text.trim()) {
+    const last = parts.length - 1
+    const isDigit = c >= '0' && c <= '9'
+    if (!isDigit) {
+      if (!parts[last] || last === 2) continue // a slash typed right after an automatic one
+      parts[last] = parts[last].padStart(2, '0')
+      parts.push('')
+    }
+    else {
+      if (parts[last].length === size[last]) {
+        if (last === 2) break // anything after a four-digit year is ignored
+        parts.push('')
+      }
+      const i = parts.length - 1
+      parts[i] += !parts[i] && +c > biggestFirstDigit[i] ? `0${c}` : c
+    }
+  }
+  const last = parts.length - 1
+  if (last < 2 && parts[last].length === 2) parts.push('')
+  return parts.join('/')
+}
+
 /** Value to store for typed date text: ISO when valid, '' when blank, otherwise an invalid "?" draft. */
 export const dateValueFromText = (text: string) => (text.trim() ? parseDateText(text) ?? `?${text}` : '')
 /** Text to show for a stored date value. */

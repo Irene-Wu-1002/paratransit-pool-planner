@@ -52,7 +52,7 @@ export default function Account({ section }: { section?: string | null }) {
           <ul className="m-0 mb-5 list-none space-y-2 p-0">
             {s.places.map((p) => (
               <li key={p.id} className="flex items-center gap-3 rounded-2xl border border-line p-3 pl-4">
-                <Star aria-hidden className="size-5 shrink-0 text-teal" />
+                <Star aria-hidden className="size-5 shrink-0 text-brand" />
                 <div className="min-w-0 flex-1">
                   <p className="m-0 font-bold break-words">{p.nickname}</p>
                   <p className="m-0 text-[0.9375rem] break-words text-ink-2">{p.place.name ? `${p.place.name}, ${p.place.label}` : p.text}{!p.place.located && ' · Address not located'}</p>
@@ -80,14 +80,14 @@ export default function Account({ section }: { section?: string | null }) {
           </Field>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={name.trim() === s.prefs.name}>Save name</Button>
-            {nameSaved && <span role="status" className="inline-flex items-center gap-1.5 font-bold text-teal-dark"><Check aria-hidden className="size-5" /> Saved</span>}
+            {nameSaved && <span role="status" className="inline-flex items-center gap-1.5 font-bold text-brand-dark"><Check aria-hidden className="size-5" /> Saved</span>}
           </div>
         </form>
       </Card>
 
       {studyMode && (
-        <Card className="border-mint-2 bg-gradient-to-br from-mint to-white">
-          <p className="mt-0 mb-2 text-[0.8125rem] font-extrabold uppercase tracking-[0.13em] text-teal-dark">Ride comparison</p>
+        <Card className="border-tint-2 bg-gradient-to-br from-tint to-white">
+          <p className="mt-0 mb-2 text-[0.8125rem] font-extrabold uppercase tracking-[0.13em] text-brand-dark">Ride comparison</p>
           <h2 className="mt-0 mb-2 text-[1.375rem] font-bold">A closer look at your options</h2>
           <p className="mt-0 mb-4 text-ink-2">Compare a current itinerary with an optimized shared ride in a guided research session.</p>
           <Button kind="secondary" block onClick={() => navigate('e3')}>Open ride comparison</Button>
@@ -149,7 +149,7 @@ function AddPlaceForm() {
   }
 
   return (
-    <form noValidate onSubmit={submit} className="space-y-4 rounded-2xl bg-mint p-4 sm:p-5">
+    <form noValidate onSubmit={submit} className="space-y-4 rounded-2xl bg-tint p-4 sm:p-5">
       <h3 className="m-0 text-[1.125rem] font-bold">Add a place</h3>
       <AddressCombobox
         id="new-place" label="Address" tone="end" placeholder="Address or place name"

@@ -14,7 +14,7 @@ export default function Trips() {
       <h1 tabIndex={-1} className="mt-0 mb-6 outline-none text-[2rem] leading-tight font-extrabold tracking-[-0.02em]">My trips</h1>
       {s.trips.length === 0 ? (
         <Card className="text-center">
-          <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-2xl bg-mint text-teal"><CalendarPlus className="size-7" /></span>
+          <span aria-hidden className="mx-auto grid size-14 place-items-center rounded-2xl bg-tint text-brand"><CalendarPlus className="size-7" /></span>
           <h2 className="mt-4 mb-1 text-[1.375rem] font-bold">No rides yet</h2>
           <p className="mt-0 mb-5 text-ink-2">Your bookings will appear here.</p>
           <Button onClick={plan}>Book a ride</Button>

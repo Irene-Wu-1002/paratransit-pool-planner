@@ -16,15 +16,16 @@ export default function Help({ from }: { from?: string | null }) {
       <h1 ref={h} tabIndex={-1} className="mt-0 mb-6 text-[2rem] leading-tight font-extrabold tracking-[-0.02em] outline-none">Help</h1>
       <Card className="divide-y divide-line py-1 sm:py-1">
         <Topic title="Booking a ride">
-          <ol className="m-0 list-decimal space-y-1.5 pl-5 marker:font-bold marker:text-teal">
+          <ol className="m-0 list-decimal space-y-1.5 pl-5 marker:font-bold marker:text-brand">
             <li><strong>Trip details:</strong> where you are going and when.</li>
             <li><strong>Travel needs:</strong> mobility support, who is traveling with you, and any pickup instructions.</li>
             <li><strong>Review:</strong> check everything, then choose Confirm booking.</li>
           </ol>
+          <p className="pt-2">Choose times at least 1 hour from now. Pickup is also at least 1 hour after you book, so a close arrive-by time may mean arriving late.</p>
         </Topic>
         <Topic title="After you book">
           <p>You get a booking reference and a pickup window right away. Find them in My trips, under Ride status.</p>
-          <p>Driver details appear closer to pickup. To change or cancel a ride, open it in My trips.</p>
+          <p>Driver details appear closer to pickup. To change or cancel a ride, open it in My trips and choose Modify booking or Cancel ride.</p>
         </Topic>
         <Topic title="Shared rides">
           <SharingPoints />
@@ -37,7 +38,7 @@ export default function Help({ from }: { from?: string | null }) {
         </Topic>
         <Topic title="Addresses and maps">
           <p>Address suggestions and maps use OpenStreetMap data. Only the words you type in an address box are used to search. If an address can't be found, you can still use it as typed.</p>
-          <p><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="font-bold text-teal-dark underline underline-offset-2">© OpenStreetMap contributors</a></p>
+          <p><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="font-bold text-brand-dark underline underline-offset-2">© OpenStreetMap contributors</a></p>
         </Topic>
         <Topic title="Your information">
           <p>Your rides, saved places and settings are kept in this browser on this device. You can remove them anytime from Settings.</p>

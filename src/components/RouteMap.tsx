@@ -207,7 +207,7 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
       if (done) return
       m.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } } })
       m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } })
-      m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#087E79', 'line-width': 5.5 } })
+      m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0039A6', 'line-width': 5.5 } })
       for (const [kind, p] of [['start', origin], ['end', dest]] as const) {
         const { btn, pop } = pinElement(kind, p)
         endpointsRef.current.push({ el: btn, lngLat: [p.lon!, p.lat!] })
@@ -285,7 +285,7 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
         <div ref={el} role="region" aria-label={desc} aria-busy={status === 'loading'} aria-hidden={status === 'error' || undefined} className={cx('absolute inset-0', status !== 'ready' && 'invisible')} />
         {status === 'loading' && (
           <div role="status" className="absolute inset-0 grid place-items-center text-[1rem] text-ink-2">
-            <span className="inline-flex items-center gap-2"><Loader2 aria-hidden className="spin size-5 text-teal" /> Loading map…</span>
+            <span className="inline-flex items-center gap-2"><Loader2 aria-hidden className="spin size-5 text-brand" /> Loading map…</span>
           </div>
         )}
         {status === 'error' && (

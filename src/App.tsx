@@ -108,31 +108,32 @@ function Shell() {
       <div role="status" aria-live="polite" className="sr-only">{liveMsg}</div>
       {/* Phone top bar: stays put while scrolling and pads itself below the Dynamic Island, so the app name and the
           way back or out are always visible and content never slides half-hidden under the status bar. */}
-      <header className="sticky top-0 z-30 border-b border-line bg-canvas pt-[var(--safe-top)] md:hidden">
+      {/* Both top bars use the black band of MTA station signage, with white type. */}
+      <header className="sticky top-0 z-30 bg-black pt-[var(--safe-top)] text-white md:hidden">
         <div className="mx-auto flex min-h-16 max-w-2xl items-center gap-1 px-2 sm:px-4">
           {back && <BarButton label="Back" onClick={back}><ArrowLeft aria-hidden className="size-6" /></BarButton>}
-          <div className={cx('flex min-w-0 flex-1', !back && 'pl-2')}><Brand size={32} compact /></div>
+          <div className={cx('flex min-w-0 flex-1', !back && 'pl-2')}><Brand size={32} compact onDark /></div>
           {close
             ? <BarButton label="Close" onClick={close}><X aria-hidden className="size-6" /></BarButton>
-            : improved && head !== 'e3' && <TextSizeButton />}
+            : improved && head !== 'e3' && <TextSizeButton onDark />}
         </div>
       </header>
-      <header className={cx('sticky top-0 z-20 hidden border-b border-line bg-canvas/90 backdrop-blur md:block', flow && 'md:hidden')}>
+      <header className={cx('sticky top-0 z-20 hidden bg-black text-white md:block', flow && 'md:hidden')}>
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-3">
-          <button type="button" onClick={() => navigate('')} className="rounded-xl" aria-label="Paratransit Pool, Home"><Brand /></button>
+          <button type="button" onClick={() => navigate('')} className="rounded-xl" aria-label="Paratransit Pool, Home"><Brand onDark /></button>
           <div className="flex items-center gap-3">
           <nav aria-label="Main">
             <ul className="m-0 flex list-none gap-1 p-0">
               {TABS.map(([k, l, path, I]) => (
                 <li key={k}>
-                  <button type="button" onClick={() => navigate(path)} aria-current={tab === k ? 'page' : undefined} className={cx('flex min-h-12 items-center gap-2 rounded-xl px-4 font-bold', tab === k ? 'bg-mint text-teal-dark' : 'text-ink-2 hover:bg-white hover:text-ink')}>
+                  <button type="button" onClick={() => navigate(path)} aria-current={tab === k ? 'page' : undefined} className={cx('flex min-h-12 items-center gap-2 rounded-xl px-4 font-bold', tab === k ? 'bg-brand text-white' : 'text-white/80 hover:bg-white/10 hover:text-white')}>
                     <I aria-hidden className="size-5" /> {l}
                   </button>
                 </li>
               ))}
             </ul>
           </nav>
-          {improved && <TextSizeButton />}
+          {improved && <TextSizeButton onDark />}
           </div>
         </div>
       </header>
@@ -152,8 +153,8 @@ function Shell() {
           <ul className="mx-auto m-0 grid max-w-xl list-none grid-cols-4 p-1">
             {TABS.map(([k, l, path, I]) => (
               <li key={k} className="min-w-0">
-                <button type="button" onClick={() => navigate(path)} aria-current={tab === k ? 'page' : undefined} className={cx('flex min-h-16 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[0.875rem] leading-tight font-bold', tab === k ? 'text-teal-dark' : 'text-ink-2')}>
-                  <span className={cx('grid h-8 w-14 max-w-full place-items-center rounded-full', tab === k && 'bg-mint')}><I aria-hidden className="size-6" /></span>
+                <button type="button" onClick={() => navigate(path)} aria-current={tab === k ? 'page' : undefined} className={cx('flex min-h-16 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[0.875rem] leading-tight font-bold', tab === k ? 'text-brand-dark' : 'text-ink-2')}>
+                  <span className={cx('grid h-8 w-14 max-w-full place-items-center rounded-full', tab === k && 'bg-brand text-white')}><I aria-hidden className="size-6" /></span>
                   <span className="max-w-full truncate">{l}</span>
                 </button>
               </li>
@@ -167,7 +168,7 @@ function Shell() {
 
 function BarButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="grid size-12 shrink-0 place-items-center rounded-xl text-teal-dark hover:bg-mint">
+    <button type="button" aria-label={label} onClick={onClick} className="grid size-12 shrink-0 place-items-center rounded-xl text-white hover:bg-white/15">
       {children}
     </button>
   )

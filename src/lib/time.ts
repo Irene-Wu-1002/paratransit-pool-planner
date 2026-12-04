@@ -50,17 +50,24 @@ export function greeting(name: string) {
 
 export const todayLong = () => formatDate(nyNow().date, { weekday: 'long', month: 'long', day: 'numeric' })
 
-/** First selectable minute in New York; 1440 means no times remain today. */
+/** Chosen times must be at least this many minutes away. */
+export const MIN_NOTICE_MIN = 60
+
+/**
+ * First bookable minute of `date` in New York: at least MIN_NOTICE_MIN from now, rounded up to a whole minute.
+ * 1440 means no times remain that day. Late at night the notice also rules out the first minutes of tomorrow.
+ */
 export function earliestTripMinute(date: string, now = new Date()): number | null {
-  if (!validDate(date)) return null
-  const current = nyNow(now)
-  if (date < current.date) return null
-  if (date > current.date) return 0
-  const [hour, minute] = current.time.split(':').map(Number)
-  return hour * 60 + minute + 1
+  if (!validDate(date) || date < nyNow(now).date) return null
+  const first = nyNow(new Date(Math.ceil(now.getTime() / 60_000 + MIN_NOTICE_MIN) * 60_000))
+  if (date > first.date) return 0
+  if (date < first.date) return 1440
+  const [hour, minute] = first.time.split(':').map(Number)
+  return hour * 60 + minute
 }
 
-export function isFutureTripTime(date: string, time: string, now = new Date()) {
+/** True when a ride at this New York date and time gives enough notice to book. */
+export function isBookableTripTime(date: string, time: string, now = new Date()) {
   const first = earliestTripMinute(date, now)
   if (first === null || !validTime(time)) return false
   const [hour, minute] = time.split(':').map(Number)
