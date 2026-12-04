@@ -17,19 +17,24 @@ const PADDING = { top: 40, right: 64, bottom: 56, left: 40 }
 
 type MapStatus = 'loading' | 'ready' | 'error'
 
-/** Endpoint marker: a focusable button whose popup text is set via textContent (never HTML). */
+/**
+ * Endpoint marker: a focusable button whose popup text is set via textContent (never HTML).
+ * Google's terms don't allow its place names and addresses on a non-Google map, so those show only Pickup/Drop-off.
+ */
 function pinElement(kind: 'start' | 'end', p: Place) {
   const label = kind === 'start' ? 'Start' : 'End'
+  const fromGoogle = p.providerId?.startsWith('google:')
+  const where = fromGoogle ? (kind === 'start' ? 'Pickup' : 'Drop-off') : p.name ? `${p.name}, ${p.label}` : p.label
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.className = `rp-pin rp-pin-${kind}`
   btn.textContent = label
-  btn.setAttribute('aria-label', `${label}: ${p.name ?? p.label}`)
+  btn.setAttribute('aria-label', `${label}: ${where}`)
   const pop = document.createElement('div')
   const strong = document.createElement('strong')
   strong.textContent = label
   const addr = document.createElement('div')
-  addr.textContent = p.name ? `${p.name}, ${p.label}` : p.label
+  addr.textContent = where
   pop.append(strong, addr)
   return { btn, pop }
 }

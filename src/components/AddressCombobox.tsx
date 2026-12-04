@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react'
 import { MapPin, X, Loader2, Star, PencilLine, CheckCircle2, AlertTriangle, RotateCw } from 'lucide-react'
 import type { Place, SavedPlace } from '../lib/types'
-import { searchPlaces, placeText, pointKey, SearchTimeout, activeProvider } from '../lib/geocode'
+import { searchPlaces, locatePlace, placeText, pointKey, SearchTimeout, activeProvider } from '../lib/geocode'
+import { knownOutside } from '../lib/serviceArea'
 import { cx, describedBy } from './ui'
 
 interface Opt { key: string; kind: 'saved' | 'result' | 'manual'; place: Place; fill: string; title: string; sub: string; note?: string }
@@ -38,7 +39,13 @@ export default function AddressCombobox({
   const [results, setResults] = useState<Place[]>([])
   const [active, setActive] = useState(-1)
   const [retry, setRetry] = useState(0)
+  /** A picked suggestion whose location is still being looked up, or could not be. */
+  const [locating, setLocating] = useState<{ key: string; failed: boolean } | null>(null)
+  const locateCtrl = useRef<AbortController | null>(null)
   const q = text.trim()
+
+  const stopLocating = () => { locateCtrl.current?.abort(); setLocating(null) }
+  useEffect(() => () => locateCtrl.current?.abort(), [])
 
   useEffect(() => {
     if (query === null || place) return
@@ -65,7 +72,7 @@ export default function AddressCombobox({
       ? results.map<Opt>((p, i) => ({
           key: 'r' + i + (p.providerId ?? ''), kind: 'result', place: p, fill: placeText(p),
           title: p.name ?? p.label.split(', ')[0], sub: p.name ? p.label : p.label.split(', ').slice(1).join(', ') || p.label,
-          note: p.noHouseNumber ? 'No house number listed' : undefined,
+          note: knownOutside(p) ? 'Outside the Access-A-Ride service area' : p.noHouseNumber ? 'No house number listed' : undefined,
         }))
       : []
     const manual = q.length >= 3 && query !== null && ['done', 'error', 'timeout'].includes(status)
@@ -76,16 +83,30 @@ export default function AddressCombobox({
 
   useEffect(() => { setActive(-1) }, [opts.length, status])
 
-  const select = (o: Opt) => {
-    onChange(o.fill, o.place)
+  const finish = (fill: string, p: Place) => {
+    onChange(fill, p)
     setQuery(null)
     setOpen(false)
     setActive(-1)
   }
 
+  const select = (o: Opt) => {
+    if (o.kind !== 'result' || o.place.located) return finish(o.fill, o.place)
+    if (locating?.key === o.key && !locating.failed) return
+    locateCtrl.current?.abort()
+    const ctrl = new AbortController()
+    locateCtrl.current = ctrl
+    setLocating({ key: o.key, failed: false })
+    locatePlace(o.place, ctrl.signal)
+      .then((p) => { if (!ctrl.signal.aborted) { setLocating(null); finish(placeText(p), p) } })
+      .catch(() => { if (!ctrl.signal.aborted) setLocating({ key: o.key, failed: true }) })
+  }
+
   let msg = ''
   if (!place) {
-    if (status === 'loading') msg = 'Searching addresses…'
+    if (locating && !locating.failed) msg = 'Finding this place on the map…'
+    else if (locating?.failed) msg = "Couldn't find this place on the map. Try it again, or choose another suggestion."
+    else if (status === 'loading') msg = 'Searching addresses…'
     else if (status === 'error') msg = "Address search isn't available right now."
     else if (status === 'timeout') msg = 'Address search is taking too long.'
     else if (status === 'done' && query !== null && results.length === 0) msg = 'No matching addresses found. Check the spelling, or use the address as typed.'
@@ -148,7 +169,7 @@ export default function AddressCombobox({
           aria-describedby={describedBy(id, hint, error)}
           placeholder={placeholder}
           value={text}
-          onChange={(e) => { onChange(e.target.value, null); setQuery(e.target.value); setOpen(true); onSearch?.() }}
+          onChange={(e) => { stopLocating(); onChange(e.target.value, null); setQuery(e.target.value); setOpen(true); onSearch?.() }}
           onFocus={() => setOpen(true)}
           onPointerUp={(e) => {
             // Only when the rider taps the field: make room for suggestions above the on-screen keyboard.
@@ -164,7 +185,7 @@ export default function AddressCombobox({
         {text && (
           <button
             type="button"
-            onClick={() => { onChange('', null); setQuery(''); setOpen(true); local.current?.focus() }}
+            onClick={() => { stopLocating(); onChange('', null); setQuery(''); setOpen(true); local.current?.focus() }}
             aria-label={`Clear ${label}`}
             className="absolute top-1/2 right-1 grid size-12 -translate-y-1/2 place-items-center rounded-xl text-ink-2 hover:bg-tint hover:text-ink"
           >
@@ -192,7 +213,10 @@ export default function AddressCombobox({
                 )}
               >
                 <span aria-hidden className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-tint text-brand">
-                  {o.kind === 'saved' ? <Star className="size-4" /> : o.kind === 'manual' ? <PencilLine className="size-4" /> : <MapPin className="size-4" />}
+                  {o.kind === 'saved' ? <Star className="size-4" />
+                    : o.kind === 'manual' ? <PencilLine className="size-4" />
+                    : locating?.key === o.key && !locating.failed ? <Loader2 className="spin size-4" />
+                    : <MapPin className="size-4" />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-bold break-words text-ink">{o.title}</span>
@@ -203,23 +227,35 @@ export default function AddressCombobox({
             ))}
           </ul>
           <div id={statusId} role="status" aria-live="polite" className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 px-4', msg || showCredit ? 'pt-1 pb-3' : 'h-0')}>
-            {status === 'loading' && <Loader2 aria-hidden className="spin size-5 text-brand" />}
-            {msg && <span className={cx('text-[0.9375rem] leading-snug text-ink-2', status === 'done' && results.length > 0 && 'sr-only')}>{msg}</span>}
+            {(status === 'loading' || (locating && !locating.failed)) && <Loader2 aria-hidden className="spin size-5 text-brand" />}
+            {msg && (
+              <span className={cx('text-[0.9375rem] leading-snug', locating?.failed ? 'font-bold text-amber-ink' : 'text-ink-2', !locating && status === 'done' && results.length > 0 && 'sr-only')}>
+                {msg}
+              </span>
+            )}
             {(status === 'error' || status === 'timeout') && (
               <button type="button" onClick={() => setRetry((n) => n + 1)} className="inline-flex min-h-12 items-center gap-1.5 rounded-xl px-3 font-bold text-brand-dark hover:bg-tint">
                 <RotateCw aria-hidden className="size-4" /> Try again
               </button>
             )}
-            {showCredit && (
-              <a href={activeProvider.attribution.href} target="_blank" rel="noreferrer" className="ml-auto text-[0.8125rem] text-ink-2 underline underline-offset-2">
-                {activeProvider.attribution.text}
-              </a>
-            )}
+            {showCredit && (activeProvider.id === 'google'
+              ? (
+                // Google's text attribution rules: "Google Maps" unchanged and untranslated, Roboto or sans-serif at
+                // weight 400, gray #5E5E5E, 12–16 px (fixed px, so the app's text-size setting can't push it past 16).
+                <span translate="no" className="ml-auto text-[14px] font-normal tracking-normal whitespace-nowrap text-[#5E5E5E]" style={{ fontFamily: 'Roboto, sans-serif' }}>
+                  {activeProvider.attribution.text}
+                </span>
+              )
+              : (
+                <a href={activeProvider.attribution.href} target="_blank" rel="noreferrer" className="ml-auto text-[0.8125rem] text-ink-2 underline underline-offset-2">
+                  {activeProvider.attribution.text}
+                </a>
+              ))}
           </div>
         </div>
       )}
 
-      {place?.located && (
+      {place?.located && !error && (
         <p className="mt-2 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-brand-dark">
           <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>Located{place.noHouseNumber ? ' (no house number in map data — add entrance details later)' : ''}</span>

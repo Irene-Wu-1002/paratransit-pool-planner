@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Place } from './types'
-import { inServiceArea } from './geocode'
+import { inServiceArea } from './serviceArea.ts'
 
 /** `ask`: the browser will ask the rider for permission. `off`: no permission, no signal, or outside the NYC area. */
 type LocationStatus = 'checking' | 'ask' | 'waiting' | 'on' | 'off'

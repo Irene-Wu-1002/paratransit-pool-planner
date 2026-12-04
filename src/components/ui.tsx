@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import { ChevronDown, Loader2, X, Users } from 'lucide-react'
+import { activeProvider } from '../lib/geocode'
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
 
@@ -194,7 +195,9 @@ export function ToastView({ text, action, onClose }: { text: string; action?: { 
   )
 }
 
+/** Credit under address forms. With Google search on, its own credit shows in the suggestions instead. */
 export function OsmCredit({ text = 'Address data © OpenStreetMap contributors' }: { text?: string }) {
+  if (activeProvider.id !== 'photon') return null
   return (
     <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="text-[0.875rem] text-ink-2 underline underline-offset-2 hover:text-ink">
       {text}

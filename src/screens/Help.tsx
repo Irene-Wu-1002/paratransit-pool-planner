@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { goBack } from '../lib/store'
 import { Button, Card, SharingPoints } from '../components/ui'
+import { activeProvider } from '../lib/geocode'
 
 /** One plain page of short answers: no icons or nested boxes, so riders can read straight down. */
 export default function Help({ from }: { from?: string | null }) {
@@ -21,7 +22,7 @@ export default function Help({ from }: { from?: string | null }) {
             <li><strong>Travel needs:</strong> mobility support, who is traveling with you, and any pickup instructions.</li>
             <li><strong>Review:</strong> check everything, then choose Confirm booking.</li>
           </ol>
-          <p className="pt-2">Choose times at least 1 hour from now. Pickup is also at least 1 hour after you book, so a close arrive-by time may mean arriving late.</p>
+          <p className="pt-2">Pickup times must be at least 1 hour from now, and arrive-by times at least 2 hours from now. Pickup is also at least 1 hour after you book, so a long trip with a close arrive-by time may mean arriving late.</p>
         </Topic>
         <Topic title="After you book">
           <p>You get a booking reference and a pickup window right away. Find them in My trips, under Ride status.</p>
@@ -37,7 +38,11 @@ export default function Help({ from }: { from?: string | null }) {
           <p>Choose Text size at the top of Home, or in Settings. Changes apply right away.</p>
         </Topic>
         <Topic title="Addresses and maps">
-          <p>Address suggestions and maps use OpenStreetMap data. Only the words you type in an address box are used to search. If an address can't be found, you can still use it as typed.</p>
+          <p>
+            {activeProvider.id === 'google' ? 'Address suggestions come from Google Maps. Maps use OpenStreetMap data.' : 'Address suggestions and maps use OpenStreetMap data.'}
+            {' '}Only the words you type in an address box are used to search. If an address can't be found, you can still use it as typed.
+          </p>
+          <p>Rides must start and end in the Access-A-Ride service area: New York City, and up to 3/4 mile past the city line into Nassau and Westchester. New Jersey isn't served.</p>
           <p><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="font-bold text-brand-dark underline underline-offset-2">© OpenStreetMap contributors</a></p>
         </Topic>
         <Topic title="Your information">

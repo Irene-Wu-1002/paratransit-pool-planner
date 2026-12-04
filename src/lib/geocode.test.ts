@@ -1,6 +1,7 @@
 // Run: node src/lib/geocode.test.ts   (no network)
 import assert from 'node:assert/strict'
-import { inServiceArea, rankNearby, type PhotonFeature } from './geocode.ts'
+import { google, normalizeGoogle, rankGoogle, rankNearby, type GooglePrediction, type PhotonFeature } from './geocode.ts'
+import { inServiceArea } from './serviceArea.ts'
 import type { Place } from './types.ts'
 
 let n = 0
@@ -87,6 +88,87 @@ test('without a located other end, nothing changes', () => {
   const fs = [at(9000, 'CVS'), at(4000, 'CVS')]
   assert.equal(rankNearby(fs, 'cvs'), fs)
   assert.equal(rankNearby(fs, 'cvs', { near: { label: 'typed by hand', located: false } }), fs)
+})
+
+// Google Places (New): suggestions as Autocomplete returns them.
+const g = (name: string, m: number | undefined, types: string[], rest = 'New York, NY, USA'): GooglePrediction => ({
+  placeId: name.replace(/\W/g, ''), structuredFormat: { mainText: { text: name }, secondaryText: { text: rest } }, types, distanceMeters: m,
+})
+const clinic = ['dialysis_center', 'health', 'establishment', 'point_of_interest']
+const names = (ps: GooglePrediction[]) => ps.map((p) => p.structuredFormat!.mainText!.text)
+
+test('Google: a kind of place lists the closest first, and far-off places are dropped', () => {
+  const ps = [g('DaVita Harlem Dialysis', 6400, clinic), g('Rogosin Institute', 1200, clinic), g('Astoria Dialysis Center', 2600, ['health', 'establishment']), g('Dialysis Clinic of Boston', 300000, clinic)]
+  assert.deepEqual(names(rankGoogle(ps, 'dialysis')), ['Rogosin Institute', 'Astoria Dialysis Center', 'DaVita Harlem Dialysis'])
+})
+
+test('Google: a branch or doctor after the name does not hide a kind of place', () => {
+  const clinicTypes = ['medical_clinic', 'health', 'establishment']
+  const ps = [
+    g('Urgent Care at NYU Langone Ambulatory Care West Side', 2300, clinicTypes), g('CityMD East 37th Urgent Care - NYC', 1900, clinicTypes),
+    g('CityMD East 67th Urgent Care - NYC', 800, clinicTypes), g('Lower Manhattan Urgent Care: Greaney Edward J MD', 2100, clinicTypes),
+  ]
+  assert.deepEqual(rankGoogle(ps, 'urgent care').map((p) => p.distanceMeters), [800, 1900, 2100, 2300])
+})
+
+test('Google: branches of a chain and the same address in other towns list the closest first', () => {
+  const costco = [g('Costco Wholesale', 14200, ['warehouse_store', 'establishment']), g('Costco Wholesale', 1900, ['warehouse_store', 'establishment']), g('Costco Wholesale', 8700, ['warehouse_store', 'establishment'])]
+  assert.deepEqual(rankGoogle(costco, 'costco').map((p) => p.distanceMeters), [1900, 8700, 14200])
+  const addr = [g('1 East 1st Street', 20100, ['street_address', 'geocode'], 'Mount Vernon, NY, USA'), g('1 East 1st Street', 4700, ['street_address', 'geocode'])]
+  assert.deepEqual(rankGoogle(addr, '1 east 1st street').map((p) => p.distanceMeters), [4700, 20100])
+})
+
+test("Google: names and landmarks keep Google's order", () => {
+  const ps = [g('Mount Sinai Hospital', 3600, ['hospital', 'establishment']), g('Mount Sinai West', 3000, ['hospital', 'establishment'])]
+  assert.deepEqual(names(rankGoogle(ps, 'mount sinai')), ['Mount Sinai Hospital', 'Mount Sinai West'])
+  const cp = [g('Central Park', 3100, ['park', 'establishment']), g('Central Park Zoo', 1900, ['zoo', 'establishment'])]
+  assert.deepEqual(names(rankGoogle(cp, 'central park')), ['Central Park', 'Central Park Zoo'])
+})
+
+test('Google: suggestions become places that are located only when picked', () => {
+  assert.deepEqual(normalizeGoogle(g('Astoria Dialysis Center', 2600, ['health', 'establishment'], '30-14 Steinway St, Queens, NY, USA')), {
+    label: '30-14 Steinway St, Queens, NY', name: 'Astoria Dialysis Center', providerId: 'google:AstoriaDialysisCenter', located: false,
+  })
+  assert.deepEqual(normalizeGoogle(g('1 East 1st Street', undefined, ['street_address', 'geocode'], 'New York, NY, USA')), {
+    label: '1 East 1st Street, New York, NY', name: undefined, providerId: 'google:1East1stStreet', located: false,
+  })
+})
+
+async function googleRequests() {
+  const sent: { url: string; init: any }[] = []
+  const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string, init: any) => {
+    sent.push({ url, init })
+    if (url.endsWith(':autocomplete')) return reply({ suggestions: [{ placePrediction: g('Astoria Dialysis Center', 2600, clinic) }, { queryPrediction: {} }] })
+    return reply({ location: { latitude: 40.7642, longitude: -73.9146 }, formattedAddress: '30-14 Steinway St, Astoria, NY 11103, USA', addressComponents: [{ types: ['street_number'] }] })
+  }) as typeof fetch
+  try {
+    const signal = new AbortController().signal
+    const [hit] = await google.search('dialysis', signal, { near })
+    const picked = await google.resolve!(hit, signal)
+    const [again] = await google.search('dialysis', signal, { near })
+    return { sent, hit, picked, again }
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+
+const { sent, picked } = await googleRequests()
+test('Google: searches near the trip, then looks up the picked place in the same session', () => {
+  const body = JSON.parse(sent[0].init.body)
+  assert.equal(sent[0].init.method, 'POST')
+  assert.deepEqual(body.locationBias.circle.center, { latitude: 40.76, longitude: -73.83 })
+  assert.deepEqual(body.origin, { latitude: 40.76, longitude: -73.83 })
+  assert.equal(body.locationRestriction, undefined)
+  assert.equal(body.languageCode, 'en')
+  assert.match(sent[1].url, new RegExp(`/places/AstoriaDialysisCenter\\?languageCode=en&sessionToken=${body.sessionToken}$`))
+  assert.equal(sent[1].init.headers['X-Goog-FieldMask'], 'location,formattedAddress,addressComponents')
+  assert.notEqual(JSON.parse(sent[2].init.body).sessionToken, body.sessionToken, 'a new search starts a new session')
+  assert.deepEqual(picked, {
+    label: '30-14 Steinway St, Astoria, NY 11103', name: 'Astoria Dialysis Center', providerId: 'google:AstoriaDialysisCenter',
+    lat: 40.7642, lon: -73.9146, located: true, noHouseNumber: false,
+  })
 })
 
 console.log(`${n} tests passed`)

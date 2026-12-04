@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpDown, X, Star, Check, Minus, Plus, Pencil, ArrowLeft, ArrowRight, Accessibility, Footprints, PersonStanding } from 'lucide-react'
 import { useStore, navigate, sameTravelNeeds } from '../lib/store'
 import type { Draft, Mobility, Place, Trip } from '../lib/types'
-import { nyNow, validDate, validTime, formatDate, formatTime, earliestTripMinute, isBookableTripTime, isPastTrip } from '../lib/time'
+import { nyNow, validDate, validTime, formatDate, formatTime, earliestTripMinute, isBookableTripTime, isPastTrip, noticeMin, noticeText } from '../lib/time'
 import { DateField, TimeField } from '../components/DateTimeFields'
-import { metersBetween } from '../lib/geocode'
+import { activeProvider, metersBetween } from '../lib/geocode'
 import { useMyLocation } from '../lib/location'
+import { knownOutside, SERVICE_AREA_TEXT } from '../lib/serviceArea'
 import { fetchRoute, pairKey } from '../lib/routing'
 import { pickupLeadMin, samePickup, soonestPickup } from '../lib/pickup'
 import AddressCombobox from '../components/AddressCombobox'
@@ -24,22 +25,31 @@ function samePlace(a: Place, b: Place, at: string, bt: string) {
 }
 
 /**
- * New times must be at least 1 hour away. A booked ride keeps its own unchanged time until it passes, so a rider can
- * still fix a gate code or note close to pickup. New addresses change the pickup for an arrive-by time, so they need notice.
+ * New pickup times must be at least 1 hour away, and new arrive-by times at least 2 hours. A booked ride keeps its own
+ * unchanged time until it passes, so a rider can still fix a gate code or note close to pickup. New addresses change the
+ * pickup for an arrive-by time, so they need notice.
  */
-function timeAllowed(d: Draft, date: string, field: 'time' | 'appointment', booked?: Trip) {
-  if (isBookableTripTime(date, d[field])) return true
+function timeAllowed(d: Pick<Draft, 'time' | 'appointment' | 'timeMode' | 'originText' | 'destText'>, date: string, field: 'time' | 'appointment', booked?: Trip) {
+  if (isBookableTripTime(date, d[field], new Date(), noticeMin(d.timeMode))) return true
   const unchanged = !!booked?.booking && booked.date === date && booked[field] === d[field] && booked.timeMode === d.timeMode &&
     (d.timeMode === 'depart' || (norm(booked.originText) === norm(d.originText) && norm(booked.destText) === norm(d.destText)))
   return unchanged && validTime(d[field]) && !isPastTrip(date, d[field])
 }
 
+/** What the notice rule is for this timing choice. */
+const noticeRule = (mode: Draft['timeMode']) =>
+  `${mode === 'arrive' ? 'Arrive-by' : 'Pickup'} times must be at least ${noticeText(noticeMin(mode))} from now.`
+
 /** Names the first time that works, matching the picker's 5-minute steps. */
-function tooSoonText(date: string) {
-  const first = Math.ceil((earliestTripMinute(date) ?? 1440) / 5) * 5
+function tooSoonText(date: string, mode: Draft['timeMode']) {
+  const first = Math.ceil((earliestTripMinute(date, new Date(), noticeMin(mode)) ?? 1440) / 5) * 5
   if (first >= 1440) return 'No times are left on this date. Choose another date.'
-  return `Choose ${formatTime(`${String(Math.floor(first / 60)).padStart(2, '0')}:${String(first % 60).padStart(2, '0')}`)} or later. Times must be at least 1 hour from now.`
+  return `Choose ${formatTime(`${String(Math.floor(first / 60)).padStart(2, '0')}:${String(first % 60).padStart(2, '0')}`)} or later. ${noticeRule(mode)}`
 }
+
+const OUTSIDE_AREA = `This address is outside the Access-A-Ride service area. ${SERVICE_AREA_TEXT}`
+/** An error for a picked address that Access-A-Ride doesn't serve. */
+const areaError = (p: Place | null) => (p && knownOutside(p) ? OUTSIDE_AREA : undefined)
 
 /** `booked` is the saved ride this draft changes, if any. */
 export function validateDetails(d: Draft, booked?: Trip): Errors {
@@ -47,20 +57,23 @@ export function validateDetails(d: Draft, booked?: Trip): Errors {
   const n = nyNow()
   if (!d.originText.trim()) e.origin = 'Enter a pickup address.'
   else if (!d.origin) e.origin = 'Choose an address from the list, or choose “Use as typed”.'
+  else e.origin = areaError(d.origin)
   if (!d.destText.trim()) e.dest = 'Enter a destination.'
   else if (!d.dest) e.dest = 'Choose an address from the list, or choose “Use as typed”.'
+  else e.dest = areaError(d.dest)
   if (d.origin && d.dest && !e.origin && !e.dest && samePlace(d.origin, d.dest, d.originText, d.destText)) e.dest = 'Destination must be different from the pickup address.'
   if (!d.date) e.date = 'Choose a trip date.'
   else if (!validDate(d.date)) e.date = 'Enter a real date as MM/DD/YYYY.'
   else if (d.date < n.date) e.date = 'Choose today or a future date.'
   if (!d.time) e.time = d.timeMode === 'arrive' ? 'Select the time you need to arrive.' : 'Select a pickup time.'
   else if (!validTime(d.time)) e.time = 'Select the time again.'
-  else if (!e.date && !timeAllowed(d, d.date, 'time', booked)) e.time = tooSoonText(d.date)
+  else if (!e.date && !timeAllowed(d, d.date, 'time', booked)) e.time = tooSoonText(d.date, d.timeMode)
   if (d.appointment) {
     if (!validTime(d.appointment)) e.appointment = 'Select the appointment time again.'
-    else if (!e.date && !timeAllowed(d, d.date, 'appointment', booked)) e.appointment = tooSoonText(d.date)
+    else if (!e.date && !timeAllowed(d, d.date, 'appointment', booked)) e.appointment = tooSoonText(d.date, d.timeMode)
     else if (d.timeMode === 'arrive' && validTime(d.time) && d.appointment < d.time) e.appointment = "Appointment time can't be earlier than your arrive-by time."
   }
+  for (const k of Object.keys(e) as (keyof Errors)[]) if (!e[k]) delete e[k]
   return e
 }
 
@@ -110,6 +123,14 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
   const soonest = booked?.booking && samePickup(booked, d) ? booked.booking.soonestPickup : soonestPickup()
   const showLate = validDate(d.date) && validTime(d.time) && timeAllowed(d, d.date, 'time', booked)
   const set = (patch: Partial<Draft>) => setDraft(patch)
+  // Switching to Arrive by needs more notice, so a time that is now too soon is cleared, as when the date changes.
+  const changeTimeMode = (mode: Draft['timeMode']) => {
+    const next = { ...d, timeMode: mode }
+    const clearTime = !!d.time && validDate(d.date) && !timeAllowed(next, d.date, 'time', booked)
+    const clearAppointment = !!d.appointment && validDate(d.date) && !timeAllowed(next, d.date, 'appointment', booked)
+    set({ timeMode: mode, ...(clearTime ? { time: '' } : {}), ...(clearAppointment ? { appointment: '' } : {}) })
+    setErrors((e) => ({ ...e, time: clearTime ? tooSoonText(d.date, mode) : undefined, appointment: clearAppointment ? tooSoonText(d.date, mode) : undefined }))
+  }
   const clearErr = (k: keyof Errors) => errors[k] && setErrors((e) => ({ ...e, [k]: undefined }))
 
   const focusFirst = (e: Errors, order: readonly string[]) => {
@@ -178,7 +199,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 onSearch={requestLocation}
                 text={d.originText} place={d.origin} near={here ?? d.dest} other={d.dest} saved={s.places} error={errors.origin}
                 inputRef={(el) => { refs.current.origin = el }}
-                onChange={(text, place) => { set({ originText: text, origin: place }); clearErr('origin') }}
+                onChange={(text, place) => { set({ originText: text, origin: place }); setErrors((e) => ({ ...e, origin: areaError(place) })) }}
               />
               {d.origin && <SavePlaceInline text={d.originText} place={d.origin} />}
               <div className="flex justify-center">
@@ -194,11 +215,11 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 id="dest" label="To" tone="end" placeholder="Destination address or place"
                 text={d.destText} place={d.dest} near={d.origin} other={d.origin} saved={s.places} error={errors.dest}
                 inputRef={(el) => { refs.current.dest = el }}
-                onChange={(text, place) => { set({ destText: text, dest: place }); clearErr('dest') }}
+                onChange={(text, place) => { set({ destText: text, dest: place }); setErrors((e) => ({ ...e, dest: areaError(place) })) }}
               />
               {d.dest && <SavePlaceInline text={d.destText} place={d.dest} />}
             </div>
-            <p className="mt-4 mb-0"><OsmCredit /></p>
+            {activeProvider.id === 'photon' && <p className="mt-4 mb-0"><OsmCredit /></p>}
           </Card>
 
           <Card>
@@ -213,7 +234,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                     const clearTime = !!d.time && validDate(v) && !timeAllowed(d, v, 'time', booked)
                     const clearAppointment = !!d.appointment && validDate(v) && !timeAllowed(d, v, 'appointment', booked)
                     set({ date: v, ...(clearTime ? { time: '' } : {}), ...(clearAppointment ? { appointment: '' } : {}) })
-                    setErrors((e) => ({ ...e, date: undefined, time: clearTime ? tooSoonText(v) : e.time, appointment: clearAppointment ? tooSoonText(v) : e.appointment }))
+                    setErrors((e) => ({ ...e, date: undefined, time: clearTime ? tooSoonText(v, d.timeMode) : e.time, appointment: clearAppointment ? tooSoonText(v, d.timeMode) : e.appointment }))
                   }}
                 />
               </Field>
@@ -222,7 +243,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 <div className="grid grid-cols-2 gap-2 rounded-2xl bg-canvas p-1.5">
                   {([['arrive', 'Arrive by'], ['depart', 'Pick up at']] as const).map(([k, l]) => (
                     <label key={k} className={cx('flex min-h-12 cursor-pointer items-center justify-center rounded-xl px-2 text-center font-bold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-[#1F5FBF]', d.timeMode === k ? 'bg-white text-brand-dark shadow-card ring-1 ring-line' : 'text-ink-2')}>
-                      <input type="radio" name="timeMode" value={k} checked={d.timeMode === k} onChange={() => { set({ timeMode: k }); clearErr('time'); clearErr('appointment') }} className="sr-only" />
+                      <input type="radio" name="timeMode" value={k} checked={d.timeMode === k} onChange={() => changeTimeMode(k)} className="sr-only" />
                       {l}
                     </label>
                   ))}
@@ -231,7 +252,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} error={errors.time}>
                   <TimeField
-                    id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} emptyLabel="Select time" value={d.time} tripDate={d.date} leadMin={d.timeMode === 'arrive' ? pickupLeadMin(d) : 0}
+                    id="time" label={d.timeMode === 'arrive' ? 'Arrive-by time' : 'Pickup time'} emptyLabel="Select time" value={d.time} tripDate={d.date} leadMin={d.timeMode === 'arrive' ? pickupLeadMin(d) : 0} noticeMin={noticeMin(d.timeMode)}
                     inputRef={(el) => { refs.current.time = el }}
                     invalid={!!errors.time} describedBy={describedBy('time', false, errors.time)}
                     onChange={(v) => { set({ time: v }); clearErr('time') }}
@@ -239,7 +260,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 </Field>
                 <Field id="appointment" label="Appointment time" optional error={errors.appointment}>
                   <TimeField
-                    id="appointment" label="Appointment time" emptyLabel="Add appointment time" value={d.appointment} tripDate={d.date}
+                    id="appointment" label="Appointment time" emptyLabel="Add appointment time" value={d.appointment} tripDate={d.date} noticeMin={noticeMin(d.timeMode)}
                     inputRef={(el) => { refs.current.appointment = el }}
                     invalid={!!errors.appointment} describedBy={describedBy('appointment', false, errors.appointment)}
                     onChange={(v) => { set({ appointment: v }); clearErr('appointment') }}
@@ -247,7 +268,7 @@ export default function Planner({ step }: { step: 1 | 2 | 3 }) {
                 </Field>
               </div>
               {showLate && <LateNote t={d} soonest={soonest} />}
-              <p className="m-0 text-[0.9375rem] text-ink-2">Choose times at least 1 hour from now. Times are New York time.</p>
+              <p className="m-0 text-[0.9375rem] text-ink-2">{noticeRule(d.timeMode)} Times are New York time.</p>
             </div>
           </Card>
           <Button type="submit" block icon={<ArrowRight aria-hidden className="size-5" />} className="flex-row-reverse">Continue to travel needs</Button>

@@ -1,6 +1,6 @@
 // Run: node src/lib/time.test.ts
 import assert from 'node:assert/strict'
-import { earliestTripMinute, isBookableTripTime } from './time.ts'
+import { earliestTripMinute, isBookableTripTime, noticeMin, noticeText } from './time.ts'
 import { pickupLeadMin, pickupPlan, samePickup, soonestPickup, timeAt } from './pickup.ts'
 import { pairKey } from './routing.ts'
 
@@ -13,6 +13,24 @@ test('times less than 1 hour away cannot be booked', () => {
   assert.equal(earliestTripMinute('2026-12-02', now), 11 * 60)
   for (const t of ['09:00', '10:00', '10:30', '10:59']) assert.equal(isBookableTripTime('2026-12-02', t, now), false, t)
   for (const t of ['11:00', '11:01', '23:59']) assert.equal(isBookableTripTime('2026-12-02', t, now), true, t)
+})
+
+test('arrive-by times need 2 hours; pickup times need 1 hour', () => {
+  const now = at('2026-12-02T10:00:00-05:00')
+  assert.equal(noticeMin('arrive'), 120)
+  assert.equal(noticeMin('depart'), 60)
+  assert.equal(earliestTripMinute('2026-12-02', now, noticeMin('arrive')), 12 * 60)
+  for (const t of ['11:00', '11:59']) assert.equal(isBookableTripTime('2026-12-02', t, now, noticeMin('arrive')), false, t)
+  for (const t of ['12:00', '18:00']) assert.equal(isBookableTripTime('2026-12-02', t, now, noticeMin('arrive')), true, t)
+  assert.equal(isBookableTripTime('2026-12-02', '11:00', now, noticeMin('depart')), true)
+  assert.deepEqual([noticeText(60), noticeText(120), noticeText(90)], ['1 hour', '2 hours', '90 minutes'])
+})
+
+test('the 2 hours for arrive-by carry past midnight', () => {
+  const now = at('2026-12-02T22:30:00-05:00')
+  assert.equal(earliestTripMinute('2026-12-02', now, noticeMin('arrive')), 1440, 'nothing left today')
+  assert.equal(earliestTripMinute('2026-12-03', now, noticeMin('arrive')), 30)
+  assert.equal(earliestTripMinute('2026-12-02', now, noticeMin('depart')), 23 * 60 + 30)
 })
 
 test('seconds round up, so the notice is never under 60 minutes', () => {
