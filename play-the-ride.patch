@@ -1,0 +1,425 @@
+From 9866bfbb4e49ad980f9581266b38df0247816bd0 Mon Sep 17 00:00:00 2001
+From: Nina Mantegna <nina@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:09:07 -0500
+Subject: [PATCH] Add 'Play the ride' playback to the shared-ride view
+
+Moves a van along the shared route, pausing at each stop, and shows who is
+in the van at each moment. Play, Pause, Next stop and Restart controls.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LWkb4RGMnagnTV9dEBpaVq
+---
+ src/components/RouteMap.tsx     | 31 ++++++++++-
+ src/components/RoutePreview.tsx | 72 +++++++++++++++++++++++--
+ src/index.css                   |  1 +
+ src/lib/playback.test.ts        | 30 +++++++++++
+ src/lib/playback.ts             | 96 +++++++++++++++++++++++++++++++++
+ src/lib/usePlayback.ts          | 63 ++++++++++++++++++++++
+ 6 files changed, 287 insertions(+), 6 deletions(-)
+ create mode 100644 src/lib/playback.test.ts
+ create mode 100644 src/lib/playback.ts
+ create mode 100644 src/lib/usePlayback.ts
+
+diff --git a/src/components/RouteMap.tsx b/src/components/RouteMap.tsx
+index 803ca62..7aa0f43 100644
+--- a/src/components/RouteMap.tsx
++++ b/src/components/RouteMap.tsx
+@@ -129,13 +129,26 @@ function layoutCallouts(m: MLMap, items: StopItem[], endpoints: { el: HTMLElemen
+   })
+ }
+ 
+-export default function RouteMap({ origin, dest, route, stops = [], selected = null, onSelect }: {
++/** The van during ride playback: where it is ([lon, lat]) and the part of the route already driven. */
++export interface MapVan { lngLat: [number, number]; driven: [number, number][] }
++
++/** Top-down van icon. Static markup only; nothing from the trip goes into it. */
++function vanElement() {
++  const el = document.createElement('div')
++  el.className = 'rp-van'
++  el.setAttribute('aria-hidden', 'true')
++  el.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h11l4 4h2a1 1 0 0 1 1 1v5h-2"/><path d="M3 6v10h2"/><path d="M9 16h6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M14 6v4h4"/></svg>'
++  return el
++}
++
++export default function RouteMap({ origin, dest, route, stops = [], selected = null, onSelect, van = null }: {
+   origin: Place
+   dest: Place
+   route: RouteEstimate
+   stops?: MapStop[]
+   selected?: number | null
+   onSelect?: (i: number) => void
++  van?: MapVan | null
+ }) {
+   const el = useRef<HTMLDivElement>(null)
+   const mapRef = useRef<MLMap | null>(null)
+@@ -215,6 +228,9 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
+       m.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } } })
+       m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9 } })
+       m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0039A6', 'line-width': 5.5 } })
++      // Ride playback greys out the part of the route the van has already driven.
++      m.addSource('driven', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } } })
++      m.addLayer({ id: 'driven-line', type: 'line', source: 'driven', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#8A929C', 'line-width': 5.5 } })
+       for (const [kind, p] of [['start', origin], ['end', dest]] as const) {
+         const { btn, pop } = pinElement(kind, p)
+         endpointsRef.current.push({ el: btn, lngLat: [p.lon!, p.lat!] })
+@@ -285,6 +301,19 @@ export default function RouteMap({ origin, dest, route, stops = [], selected = n
+     })
+   }, [selected, status, stopsSig])
+ 
++  // Ride playback: one van marker, moved rather than recreated on every frame.
++  const vanMarker = useRef<Marker | null>(null)
++  useEffect(() => {
++    const m = mapRef.current
++    if (status !== 'ready' || !m) return
++    const src = m.getSource('driven') as { setData?: (d: unknown) => void } | undefined
++    src?.setData?.({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: van && van.driven.length > 1 ? van.driven : [] } })
++    if (!van) { vanMarker.current?.remove(); vanMarker.current = null; return }
++    if (!vanMarker.current) vanMarker.current = new Marker({ element: vanElement(), anchor: 'center' }).setLngLat(van.lngLat).addTo(m)
++    else vanMarker.current.setLngLat(van.lngLat)
++  }, [status, van])
++  useEffect(() => () => { vanMarker.current?.remove(); vanMarker.current = null }, [status])
++
+   const places = `from ${origin.name ?? origin.label} to ${dest.name ?? dest.label}`
+   const desc = stops.length
+     ? `Map of the shared van's route. Your ride goes ${places}. ${stops.length} stops for other riders are marked.`
+diff --git a/src/components/RoutePreview.tsx b/src/components/RoutePreview.tsx
+index ee1b4df..172b10d 100644
+--- a/src/components/RoutePreview.tsx
++++ b/src/components/RoutePreview.tsx
+@@ -1,11 +1,13 @@
+-import { useEffect, useState, lazy, Suspense, type ReactNode } from 'react'
+-import { Loader2, RotateCw, Route as RouteIcon, MapPinOff } from 'lucide-react'
++import { useEffect, useMemo, useState, lazy, Suspense, type ReactNode } from 'react'
++import { Loader2, RotateCw, Route as RouteIcon, MapPinOff, Play, Pause, SkipForward, RotateCcw, Check } from 'lucide-react'
+ import type { Place, PoolPlan, RouteEstimate, TripFields } from '../lib/types'
+ import { fetchRouteThrough, miles, pairKey } from '../lib/routing'
+ import { currentPool, MAX_EXTRA_MIN } from '../lib/pool'
+ import { journeyBreakdown, timeAt } from '../lib/pickup'
+ import type { MatchState } from '../lib/usePool'
+ import type { MapStop } from './RouteMap'
++import { buildTimeline, positionAt } from '../lib/playback'
++import { usePlayback } from '../lib/usePlayback'
+ import { Button, Disclosure, cx } from './ui'
+ 
+ const RouteMap = lazy(() => import('./RouteMap'))
+@@ -119,22 +121,29 @@ function SharedRide({ t, pool, origin, dest }: { t: TripFields; pool: PoolPlan;
+   })
+   // Your own stops are the Start and End pins, so only the other riders' stops are numbered.
+   const stops: MapStop[] = rows.filter((r) => !r.mine).map((r, i) => ({ n: i + 1, lat: r.lat, lon: r.lon, title: r.title, detail: `${r.time}, near ${r.area}` }))
++  const tl = useMemo(() => (route ? buildTimeline(route.coords, pool.stops) : null), [route, pool.key])
++  const pb = usePlayback(tl)
++  const pos = tl && pb.state !== 'idle' ? positionAt(tl, pb.ms) : null
++  const reached = pos?.reached ?? 0
+   let n = -1
+   return (
+     <div className="flex flex-col gap-4">
+       {route
+-        ? <MapBox><RouteMap origin={origin} dest={dest} route={route} stops={stops} selected={selected} onSelect={setSelected} /></MapBox>
++        ? <MapBox><RouteMap origin={origin} dest={dest} route={route} stops={stops} selected={selected} onSelect={setSelected} van={pos && { lngLat: pos.lngLat, driven: pos.driven }} /></MapBox>
+         : failed
+           ? <Problem title="The van's route couldn't be drawn." retry={() => setAttempt((x) => x + 1)}>Your stops and times are still shown below.</Problem>
+           : <Busy>Drawing the van's route…</Busy>}
++      {tl && <Playback pool={pool} rows={rows} pb={pb} reached={reached} />}
+       <Time min={pool.rideMin} with={`shared with ${count(pool.riders, 'rider')}`}>
+         {pool.directMin} min driving + {pool.boardingMin} min getting on and off + {Math.max(0, pool.extraMin)} min for other riders
+       </Time>
+       <section aria-labelledby="van-stops-h" className="rounded-2xl border border-line bg-canvas/60 p-4">
+         <h3 id="van-stops-h" className="m-0 mb-2 text-[1.0625rem] font-bold">Your van's stops</h3>
+         <ol className="m-0 list-none space-y-2 p-0">
+-          {rows.map((r) => {
++          {rows.map((r, j) => {
+             const i = r.mine ? -1 : ++n
++            const done = pb.state !== 'idle' && j < reached
++            const now = pb.state !== 'idle' && j === reached - 1
+             const text = (
+               <span className="min-w-0 flex-1">
+                 <span className="block font-bold">{r.title}</span>
+@@ -143,7 +152,8 @@ function SharedRide({ t, pool, origin, dest }: { t: TripFields; pool: PoolPlan;
+             )
+             const time = <span className="shrink-0 font-bold tabular-nums">{r.time}</span>
+             return (
+-              <li key={r.title}>
++              <li key={r.title} aria-current={now ? 'step' : undefined} className={cx('relative rounded-xl transition-opacity', done && !now && 'opacity-60', now && 'ring-4 ring-signal')}>
++                {done && <span aria-label="Done" className="absolute -top-2 -left-2 z-10 grid size-6 place-items-center rounded-full bg-ink text-white"><Check aria-hidden className="size-4" /></span>}
+                 {r.mine ? (
+                   <div className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-tint-2 bg-tint px-3 py-2">
+                     <span aria-hidden className="grid size-8 shrink-0 place-items-center"><span className={cx('size-4 rounded-full', r.on ? 'border-[3px] border-ink bg-white' : 'bg-brand ring-4 ring-tint-2')} /></span>
+@@ -170,6 +180,58 @@ function SharedRide({ t, pool, origin, dest }: { t: TripFields; pool: PoolPlan;
+   )
+ }
+ 
++type Row = { mine: boolean; on: boolean; time: string; area: string; title: string }
++
++/** "Play the ride": controls, what just happened, and who is in the van right now. */
++function Playback({ pool, rows, pb, reached }: { pool: PoolPlan; rows: Row[]; pb: ReturnType<typeof usePlayback>; reached: number }) {
++  // Who is on board after the stops reached so far, in boarding order.
++  const aboard: string[] = []
++  rows.slice(0, reached).forEach((r, j) => {
++    const who = r.mine ? 'You' : pool.stops[j].who
++    if (r.on) aboard.push(who)
++    else if (aboard.includes(who)) aboard.splice(aboard.indexOf(who), 1)
++  })
++  const last = reached > 0 ? rows[reached - 1] : null
++  const finished = pb.state === 'done'
++  const saved = pool.separateMin - pool.driveMin
++  const playing = pb.state === 'playing'
++  return (
++    <section aria-labelledby="playback-h" className="rounded-2xl border border-line bg-white p-4">
++      <h3 id="playback-h" className="m-0 text-[1.0625rem] font-bold">Watch the shared ride</h3>
++      {pb.state === 'idle' ? (
++        <p className="mt-1 mb-3 text-[1rem] leading-snug text-ink-2">See one van pick up and drop off everyone on this ride, stop by stop.</p>
++      ) : (
++        <div className="mt-2 mb-3 flex flex-col gap-3">
++          <p aria-live="polite" className="m-0 min-h-[3.25rem] text-[1.0625rem] leading-snug">
++            {finished ? (
++              <><span className="block font-bold">Ride complete</span><span className="block text-ink-2">One van carried you and {count(pool.riders, 'other rider')}.{saved > 0 && ` Separate vans would drive ${pool.separateMin} min; this van drove ${pool.driveMin} min.`}</span></>
++            ) : last && (
++              <><span className="block font-bold">Stop {reached} of {rows.length} · {last.time}</span><span className="block text-ink-2">{last.title}, {last.mine ? 'at ' + last.area : 'near ' + last.area}</span></>
++            )}
++          </p>
++          <div>
++            <p className="m-0 mb-1.5 text-[0.9375rem] font-bold text-ink-2">In the van now: {aboard.length ? count(aboard.length, 'rider') : 'empty'}</p>
++            <ul aria-label="Riders in the van" className="m-0 flex min-h-9 list-none flex-wrap gap-2 p-0">
++              {aboard.map((w) => (
++                <li key={w} className={cx('inline-flex h-9 min-w-9 items-center justify-center rounded-full border-2 border-white px-2.5 font-extrabold shadow-sm', w === 'You' ? 'bg-brand text-white' : 'bg-signal text-ink')}>
++                  {w === 'You' ? 'You' : <><span className="sr-only">Rider </span>{w}</>}
++                </li>
++              ))}
++            </ul>
++          </div>
++        </div>
++      )}
++      <div className="flex flex-wrap gap-2">
++        {playing
++          ? <Button kind="secondary" onClick={pb.pause} icon={<Pause aria-hidden className="size-5" />}>Pause</Button>
++          : <Button onClick={pb.play} icon={<Play aria-hidden className="size-5" />}>{finished ? 'Play again' : pb.state === 'idle' ? 'Play the ride' : 'Resume'}</Button>}
++        {!finished && <Button kind="secondary" onClick={pb.next} icon={<SkipForward aria-hidden className="size-5" />}>Next stop</Button>}
++        {pb.state !== 'idle' && !finished && <Button kind="ghost" onClick={pb.restart} icon={<RotateCcw aria-hidden className="size-5" />}>Restart</Button>}
++      </div>
++    </section>
++  )
++}
++
+ function Alone({ pool }: { pool: PoolPlan }) {
+   return <Time min={pool.rideMin} with="riding alone">{pool.directMin} min driving + {pool.boardingMin} min getting on and off</Time>
+ }
+diff --git a/src/index.css b/src/index.css
+index ab1b8ee..a29f7d3 100755
+--- a/src/index.css
++++ b/src/index.css
+@@ -76,4 +76,5 @@
+ .rp-stop-wrap { position: relative; width: 28px; height: 28px; }
+ .rp-leader { position: absolute; left: 50%; top: 50%; height: 2px; margin-top: -1px; background: #121417; transform-origin: 0 50%; pointer-events: none; display: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7); }
+ .rp-stop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; background: #FCCC0A; color: #121417; font-weight: 800; font-size: 14px; line-height: 1; border: 2px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); cursor: pointer; }
++.rp-van { z-index: 3; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 999px; background: #121417; color: #FCCC0A; border: 2px solid #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.4); pointer-events: none; }
+ .rp-stop-wrap.is-selected .rp-stop { transform: scale(1.15); box-shadow: 0 0 0 3px #121417, 0 2px 8px rgb(0 0 0 / 0.4); }
+diff --git a/src/lib/playback.test.ts b/src/lib/playback.test.ts
+new file mode 100644
+index 0000000..c58e43b
+--- /dev/null
++++ b/src/lib/playback.test.ts
+@@ -0,0 +1,30 @@
++// Run: node src/lib/playback.test.ts   (no network)
++import assert from 'node:assert/strict'
++import { DRIVE_MS, DWELL_MS, buildTimeline, positionAt } from './playback.ts'
++
++// A straight road north with four stops along it.
++const coords: [number, number][] = Array.from({ length: 11 }, (_, i) => [40.75 + i * 0.001, -73.95])
++const stops = [coords[0], coords[3], coords[6], coords[10]].map(([lat, lon]) => ({ lat, lon }))
++const tl = buildTimeline(coords, stops)!
++
++assert.equal(tl.arrive.length, 4)
++assert.equal(tl.arrive[0], 0)
++assert.ok(Math.abs(tl.total - (DRIVE_MS + 4 * DWELL_MS)) < 1, 'all driving plus a wait at every stop')
++for (let k = 1; k < 4; k++) assert.ok(tl.arrive[k] > tl.leave[k - 1], 'stops come in order')
++
++// Waiting at the first stop, then halfway to the second, then at the end.
++assert.equal(positionAt(tl, 0).reached, 1)
++assert.deepEqual(positionAt(tl, DWELL_MS / 2).lngLat, [-73.95, 40.75])
++const mid = positionAt(tl, (tl.leave[0] + tl.arrive[1]) / 2)
++assert.equal(mid.reached, 1)
++assert.ok(Math.abs(mid.lngLat[1] - 40.7515) < 1e-6, 'halfway between stop 1 and stop 2')
++assert.equal(positionAt(tl, tl.total).reached, 4)
++assert.equal(positionAt(tl, tl.total + 5000).reached, 4)
++
++// A route that passes the same corner twice still visits stops in order.
++const loop: [number, number][] = [[0, 0], [0, 0.01], [0.01, 0.01], [0.01, 0], [0, 0], [-0.01, 0]]
++const looped = buildTimeline(loop, [{ lat: 0, lon: 0 }, { lat: 0.01, lon: 0 }, { lat: 0, lon: 0 }, { lat: -0.01, lon: 0 }])!
++assert.ok(looped.stopAt[2] > looped.stopAt[1], 'second visit to the corner comes after the stop before it')
++
++assert.equal(buildTimeline([coords[0]], stops), null)
++console.log('playback tests passed')
+diff --git a/src/lib/playback.ts b/src/lib/playback.ts
+new file mode 100644
+index 0000000..9ff79b4
+--- /dev/null
++++ b/src/lib/playback.ts
+@@ -0,0 +1,96 @@
++/**
++ * "Play the ride": moves a van along a shared ride's real route, pausing at each stop, so a viewer can watch
++ * the riders get on and off. Pure timing math here; the hook that drives it lives in usePlayback.ts.
++ */
++
++/** Playback time for all the driving, however long the real trip is. */
++export const DRIVE_MS = 20000
++/** How long the van waits at each stop. */
++export const DWELL_MS = 1600
++
++const R = 6371000
++const rad = (d: number) => (d * Math.PI) / 180
++/** Metres between two [lat, lon] points. */
++function meters(a: [number, number], b: [number, number]) {
++  const dLat = rad(b[0] - a[0])
++  const dLon = rad(b[1] - a[1])
++  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLon / 2) ** 2
++  return 2 * R * Math.asin(Math.sqrt(h))
++}
++
++export interface Timeline {
++  /** [lat, lon] route points and the distance along the route to each. */
++  coords: [number, number][]
++  along: number[]
++  /** Distance along the route of each stop, in stop order. */
++  stopAt: number[]
++  /** Playback time the van arrives at each stop, and leaves it. */
++  arrive: number[]
++  leave: number[]
++  total: number
++}
++
++/**
++ * Places each stop on the route: the nearest route point at or after the previous stop's, so a route that passes
++ * near a stop twice still visits stops in order.
++ */
++export function buildTimeline(coords: [number, number][], stops: { lat: number; lon: number }[]): Timeline | null {
++  if (coords.length < 2 || !stops.length) return null
++  const along = [0]
++  for (let i = 1; i < coords.length; i++) along.push(along[i - 1] + meters(coords[i - 1], coords[i]))
++  const length = along[along.length - 1]
++  const stopAt: number[] = []
++  let from = 0
++  stops.forEach((s, k) => {
++    // Leave room for the stops still to come, so each one can claim a point.
++    const last = coords.length - (stops.length - k)
++    let best = from
++    let bestD = Infinity
++    for (let i = from; i <= Math.max(from, last); i++) {
++      const d = meters(coords[i], [s.lat, s.lon])
++      if (d < bestD) { bestD = d; best = i }
++    }
++    stopAt.push(along[best])
++    from = best
++  })
++  const arrive: number[] = []
++  const leave: number[] = []
++  let clock = 0
++  stopAt.forEach((d, k) => {
++    if (k > 0) clock += length > 0 ? ((d - stopAt[k - 1]) / length) * DRIVE_MS : 0
++    arrive.push(clock)
++    clock += DWELL_MS
++    leave.push(clock)
++  })
++  return { coords, along, stopAt, arrive, leave, total: clock }
++}
++
++/** Where the van is at playback time `ms`: its [lon, lat], the route driven so far, and how many stops it has reached. */
++export function positionAt(tl: Timeline, ms: number) {
++  const t = Math.max(0, Math.min(ms, tl.total))
++  let reached = 0
++  while (reached < tl.arrive.length && tl.arrive[reached] <= t) reached++
++  const k = reached - 1
++  let dist: number
++  if (t < tl.leave[k]) dist = tl.stopAt[k] // waiting at stop k
++  else if (k + 1 >= tl.stopAt.length) dist = tl.stopAt[k]
++  else {
++    const f = (t - tl.leave[k]) / Math.max(1, tl.arrive[k + 1] - tl.leave[k])
++    dist = tl.stopAt[k] + f * (tl.stopAt[k + 1] - tl.stopAt[k])
++  }
++  // Route point at or before `dist`.
++  let lo = 0
++  let hi = tl.along.length - 1
++  while (lo < hi) {
++    const mid = (lo + hi + 1) >> 1
++    if (tl.along[mid] <= dist) lo = mid
++    else hi = mid - 1
++  }
++  const a = tl.coords[lo]
++  const b = tl.coords[Math.min(lo + 1, tl.coords.length - 1)]
++  const span = tl.along[Math.min(lo + 1, tl.along.length - 1)] - tl.along[lo]
++  const f = span > 0 ? (dist - tl.along[lo]) / span : 0
++  const here: [number, number] = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
++  const driven = [...tl.coords.slice(0, lo + 1), here].map(([lat, lon]) => [lon, lat] as [number, number])
++  return { lngLat: [here[1], here[0]] as [number, number], driven, reached }
++}
+diff --git a/src/lib/usePlayback.ts b/src/lib/usePlayback.ts
+new file mode 100644
+index 0000000..059b37c
+--- /dev/null
++++ b/src/lib/usePlayback.ts
+@@ -0,0 +1,63 @@
++import { useEffect, useRef, useState } from 'react'
++import type { Timeline } from './playback'
++
++export type PlayState = 'idle' | 'playing' | 'paused' | 'done'
++
++/** Runs a ride timeline with play, pause, restart and "next stop" (for a presenter who wants to talk at each stop). */
++export function usePlayback(tl: Timeline | null) {
++  const [state, setState] = useState<PlayState>('idle')
++  const [ms, setMs] = useState(0)
++  const msRef = useRef(0)
++  /** When set, playback pauses on reaching this playback time. */
++  const stopAt = useRef<number | null>(null)
++
++  const set = (v: number) => { msRef.current = v; setMs(v) }
++
++  // A new route starts over.
++  useEffect(() => { setState('idle'); set(0); stopAt.current = null }, [tl])
++
++  useEffect(() => {
++    if (state !== 'playing' || !tl) return
++    let raf = 0
++    let last = performance.now()
++    const tick = (now: number) => {
++      const next = Math.min(tl.total, msRef.current + (now - last))
++      last = now
++      const hold = stopAt.current
++      if (hold != null && next >= hold) {
++        set(hold)
++        stopAt.current = null
++        setState(hold >= tl.total ? 'done' : 'paused')
++        return
++      }
++      set(next)
++      if (next >= tl.total) { setState('done'); return }
++      raf = requestAnimationFrame(tick)
++    }
++    raf = requestAnimationFrame(tick)
++    return () => cancelAnimationFrame(raf)
++  }, [state, tl])
++
++  return {
++    state,
++    ms,
++    play: () => {
++      if (!tl) return
++      stopAt.current = null
++      if (state === 'done') set(0)
++      setState('playing')
++    },
++    pause: () => { stopAt.current = null; setState('paused') },
++    restart: () => { stopAt.current = null; set(0); setState('paused') },
++    /** Drive on to the next stop and wait there. */
++    next: () => {
++      if (!tl) return
++      const from = state === 'done' ? 0 : msRef.current
++      if (state === 'done') set(0)
++      const k = tl.arrive.findIndex((a) => a > from + 1)
++      // Hold once the van has finished boarding at the next stop, or at the very end.
++      stopAt.current = k < 0 ? tl.total : Math.min(tl.total, tl.arrive[k] + 1)
++      setState('playing')
++    },
++  }
++}
+-- 
+2.43.0
+
