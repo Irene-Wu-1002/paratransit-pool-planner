@@ -287,7 +287,8 @@ export const google: GeocodeProvider = {
   async resolve(place, signal) {
     const id = place.providerId?.replace(/^google:/, '')
     if (!id) return place
-    const json = await googleFetch(`${GOOGLE_API}/${encodeURIComponent(id)}?sessionToken=${encodeURIComponent(sessionToken())}`, {
+    // English like the suggestions; otherwise Google follows the browser's language ("…NY 10044美國").
+    const json = await googleFetch(`${GOOGLE_API}/${encodeURIComponent(id)}?languageCode=en&sessionToken=${encodeURIComponent(sessionToken())}`, {
       signal,
       // Essentials fields only; the name already came with the suggestion.
       headers: { 'X-Goog-FieldMask': 'location,formattedAddress,addressComponents' },

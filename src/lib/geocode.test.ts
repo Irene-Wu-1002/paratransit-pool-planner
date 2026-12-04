@@ -160,7 +160,8 @@ test('Google: searches near the trip, then looks up the picked place in the same
   assert.deepEqual(body.locationBias.circle.center, { latitude: 40.76, longitude: -73.83 })
   assert.deepEqual(body.origin, { latitude: 40.76, longitude: -73.83 })
   assert.equal(body.locationRestriction, undefined)
-  assert.match(sent[1].url, new RegExp(`/places/AstoriaDialysisCenter\\?sessionToken=${body.sessionToken}$`))
+  assert.equal(body.languageCode, 'en')
+  assert.match(sent[1].url, new RegExp(`/places/AstoriaDialysisCenter\\?languageCode=en&sessionToken=${body.sessionToken}$`))
   assert.equal(sent[1].init.headers['X-Goog-FieldMask'], 'location,formattedAddress,addressComponents')
   assert.notEqual(JSON.parse(sent[2].init.body).sessionToken, body.sessionToken, 'a new search starts a new session')
   assert.deepEqual(picked, {
